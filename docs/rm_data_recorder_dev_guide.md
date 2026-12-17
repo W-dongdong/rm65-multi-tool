@@ -6,6 +6,25 @@
 
 ---
 
+## 0. 默认采集模式说明：`recorder_mode:=folder`（独立订阅 + 分类文件夹直写，面向训练数据）
+
+自基线版本 `v0.1.0-mcap-baseline` 之后，`data_recorder.launch.py` 默认启用 **`recorder_mode:=folder`**（由 C++ 节点 `folder_recorder_node` 与异步写盘库 `folder_session_writer` 实现），保留原生数据与真实接收时间戳，不做在线二次同步与重打包；如需 Foxglove Studio 同步回放，可随时传入 `recorder_mode:=mcap` 切回下述方案 A。
+
+- **独立订阅与统一时间戳**：分别订阅 `rm_driver` 12 路话题、`/tool_manager/state`、`/spacenav/twist`、`/spacenav/joy` 及双相机 `color`/`aligned_depth_to_color`/`camera_info`；每条回调入口立即记录 `recv_wall_ns`（系统挂钟 ns）和 `recv_mono_ns`（单调时钟 ns），自带 `header` 的话题同时保留 `header_stamp_ns`。
+- **按年/月/24小时制目录 + 惰性分类子文件夹**：
+  - 会话目录：`~/Desktop/robot_arm/recordings/YYYY/MM/YYYY-MM-DD_HH-MM-SS[_session_name]/`
+  - 仅对实际收到消息的话题创建对应子文件夹与 `data.csv`：
+    - `joint_states/`（`j1_rad..j6_rad`）、`joint_speed/`（`j1_deg_s..j6_deg_s`）、`end_effector_pose/`（`pos_x_m..qw`）
+    - `six_force_raw/`、`six_force_zero/`、`force_coordinate/`
+    - `joint_current/`、`joint_voltage/`、`joint_temperature/`、`joint_en_flag/`、`joint_error_code/`、`arm_status/`
+    - `tool_state/`、`spacemouse_twist/`、`spacemouse_joy/`
+    - `<cam_name>/rgb/*.jpg` + `rgb_timestamps.csv` + `rgb_camera_info.yaml`（默认 JPEG 质量 95）
+    - `<cam_name>/depth/*.png` + `depth_timestamps.csv` + `depth_camera_info.yaml`（仅 `include_depth=true` 时录制，16-bit 无损 PNG 压缩级别 1）
+    - 根目录 `session_meta.yaml`：记录起止时间、工具重力补偿参数快照（不改写原始力数据）及各流实收/丢弃统计。
+- **验收测试**：`test_folder_recorder`（3/3 C++ GTest）与 `test_integration_folder_record.py`（200Hz × 12 路 300/300 零丢帧 + 2×30Hz 640×480 零丢帧 + 深度 16-bit 无损校验 + 静默 0 假数据）全部通过。
+
+---
+
 ## 1. 整体软件架构与封装设计
 
 本模块采用 **方案 A（实时全量无损录 MCAP + 实时误差打标 + 离线 SLERP 对齐导出）**，将架构收口为 **“自定义接口包 + C++ 高频汇聚与重力补偿核心 + Python 生命周期与离线工具层”**：

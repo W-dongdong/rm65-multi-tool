@@ -60,7 +60,7 @@
 | :--- | :--- | :--- |
 | **Step 1** | Jetson 环境体检与 `apt` 依赖干跑校验 | **已完成**：确认 Orin Nano + Jammy 原生 Humble 可行性及无冲突依赖清单 |
 | **Step 2** | 搭建 `~/Desktop/robot_arm/rm_screw_ws`，拉取 `RealManRobot/ros2_rm_robot`（`humble` 分支 `5f6c295`），修复 ARM64 动态库并首次编译 | **已完成**：全部 **21 个官方功能包**编译通过，`ldd` 链接验证通过 |
-| **Step 3 (数据记录模块)** | 设计并实现自定义接口包 **`rm_screw_interfaces`** 与多模态同步记录包 **`rm_data_recorder`**（方案 A 定稿版） | **已完成并验收**：<br>• `colcon test`：**8/8 通过**（C++ GTest 4/4 + Python Pytest 4/4）<br>• 10 工况多频率集成测试：**10/10 全通过**（200Hz 400/400 零丢帧、100Hz 200/200、50Hz 100/100、200→50Hz 就近抽帧 100/100、故障注入打标、MCAP `fastwrite`/`zstd_fast` 及深度开关全通过） |
+| **Step 3 (数据记录模块)** | 设计并实现 **`rm_screw_interfaces`** 与 **`rm_data_recorder`**（默认 `folder_recorder_node` 独立订阅分类文件夹直写；保留 `recorder_mode:=mcap` 及基线 Tag `v0.1.0-mcap-baseline`） | **已完成并验收**：<br>• `colcon test`：**8/8 通过**（C++ GTest 4/4 + Python Pytest 4/4）<br>• 10 工况多频率集成测试：**10/10 全通过**（200Hz 400/400 零丢帧、100Hz 200/200、50Hz 100/100、200→50Hz 就近抽帧 100/100、故障注入打标、MCAP `fastwrite`/`zstd_fast` 及深度开关全通过） |
 | **Step 3 (其余自研包)** | `rm_tool_manager`、`rm_spacemouse_teleop`、`rm_task_orchestrator` | **待开发**（复用/参考方案见 `docs/community_audit_and_reuse_plan.md`） |
 | **Step 4** | 阶段 B 真机与相机接入实测 | **待硬件到位后执行** |
 
@@ -161,7 +161,8 @@ colcon test --packages-select rm_data_recorder --event-handlers console_direct+
 colcon test-result --verbose
 
 # 3. 无硬件运行 10 工况集成测试（使用临时目录，不污染 recordings/）
-python3 ~/Desktop/robot_arm/rm_screw_ws/src/rm_data_recorder/test/test_integration_mock_record.py
+python3 ~/Desktop/robot_arm/rm_screw_ws/src/rm_data_recorder/test/test_integration_folder_record.py
+# （如需验证旧版 MCAP 模式：test_integration_mock_record.py，启动传 recorder_mode:=mcap）
 
 # 4. 启动数据记录栈（200Hz 驱动 + 双相机 RGB + MCAP 1GB 分卷）
 ros2 launch rm_data_recorder data_recorder.launch.py \

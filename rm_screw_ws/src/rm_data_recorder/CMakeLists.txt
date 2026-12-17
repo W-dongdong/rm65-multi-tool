@@ -19,6 +19,8 @@ find_package(rm_ros_interfaces REQUIRED)
 find_package(rm_screw_interfaces REQUIRED)
 find_package(Eigen3 REQUIRED)
 find_package(yaml-cpp REQUIRED)
+find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs)
+find_package(Threads REQUIRED)
 
 add_library(rm_data_recorder_core SHARED
   src/gravity_compensator.cpp
@@ -40,6 +42,20 @@ ament_target_dependencies(rm_data_recorder_core
   rm_screw_interfaces
 )
 
+add_library(folder_session_writer SHARED
+  src/folder_session_writer.cpp
+)
+target_include_directories(folder_session_writer PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<INSTALL_INTERFACE:include>
+  ${OpenCV_INCLUDE_DIRS}
+)
+target_link_libraries(folder_session_writer
+  ${OpenCV_LIBS}
+  yaml-cpp
+  Threads::Threads
+)
+
 add_executable(robot_state_aggregator_node
   src/robot_state_aggregator_node.cpp
 )
@@ -55,8 +71,25 @@ ament_target_dependencies(robot_state_aggregator_node
   rm_screw_interfaces
 )
 
+add_executable(folder_recorder_node
+  src/folder_recorder_node.cpp
+)
+target_link_libraries(folder_recorder_node
+  folder_session_writer
+  yaml-cpp
+)
+ament_target_dependencies(folder_recorder_node
+  rclcpp
+  std_msgs
+  sensor_msgs
+  geometry_msgs
+  rm_ros_interfaces
+  rm_screw_interfaces
+)
+
 install(TARGETS
   rm_data_recorder_core
+  folder_session_writer
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
   RUNTIME DESTINATION bin
@@ -64,6 +97,7 @@ install(TARGETS
 
 install(TARGETS
   robot_state_aggregator_node
+  folder_recorder_node
   DESTINATION lib/${PROJECT_NAME}
 )
 
@@ -95,6 +129,13 @@ if(BUILD_TESTING)
 
   ament_add_gtest(test_cpp_core test/test_cpp_core.cpp)
   target_link_libraries(test_cpp_core rm_data_recorder_core)
+
+  ament_add_gtest(test_folder_recorder test/test_folder_recorder.cpp)
+  target_link_libraries(test_folder_recorder
+    folder_session_writer
+    ${OpenCV_LIBS}
+    yaml-cpp
+  )
 
   ament_add_pytest_test(test_gravity_calibrator
     test/test_gravity_calibrator.py

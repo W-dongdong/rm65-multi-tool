@@ -27,9 +27,13 @@ class DataRecorderClient:
 
         # If an external executor is spinning this node in another thread, wait via Event;
         # otherwise pump this node's callbacks locally until completion or timeout.
-        if self._node.executor is not None:
+        executor = self._node.executor
+        has_active_executor = executor is not None and (self._node in executor.get_nodes())
+        if has_active_executor:
             done_event = threading.Event()
             future.add_done_callback(lambda _: done_event.set())
+            if future.done():
+                done_event.set()
             if not done_event.wait(timeout=timeout_sec):
                 return False, "", f"Service call timed out after {timeout_sec:.1f}s"
         else:
