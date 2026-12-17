@@ -1,0 +1,40 @@
+# Gravity compensation parameters per tool profile.
+# Manually calibrated via:
+#   ros2 run rm_data_recorder gravity_calibration --ros-args -p tool_profile:=<name>
+profiles:
+  empty_quicklink:
+    calibrated: false
+    force_bias: [0.0, 0.0, 0.0]
+    gravity_base: [0.0, 0.0, 0.0]
+    com_sensor: [0.0, 0.0, 0.0]
+    torque_bias: [0.0, 0.0, 0.0]
+    residual_force_rms: 0.0
+    residual_torque_rms: 0.0
+    calibrated_at: ""
+  suction_evs01:
+    calibrated: false
+    force_bias: [0.0, 0.0, 0.0]
+    gravity_base: [0.0, 0.0, 0.0]
+    com_sensor: [0.0, 0.0, 0.0]
+    torque_bias: [0.0, 0.0, 0.0]
+    residual_force_rms: 0.0
+    residual_torque_rms: 0.0
+    calibrated_at: ""
+  gripper_90d:
+    calibrated: false
+    force_bias: [0.0, 0.0, 0.0]
+    gravity_base: [0.0, 0.0, 0.0]
+    com_sensor: [0.0, 0.0, 0.0]
+    torque_bias: [0.0, 0.0, 0.0]
+    residual_force_rms: 0.0
+    residual_torque_rms: 0.0
+    calibrated_at: ""
+  screwdriver:
+    calibrated: false
+    force_bias: [0.0, 0.0, 0.0]
+    gravity_base: [0.0, 0.0, 0.0]
+    com_sensor: [0.0, 0.0, 0.0]
+    torque_bias: [0.0, 0.0, 0.0]
+    residual_force_rms: 0.0
+    residual_torque_rms: 0.0
+    calibrated_at: ""

@@ -1,0 +1,22 @@
+# ROS 2 colcon build artifacts
+rm_screw_ws/build/
+rm_screw_ws/install/
+rm_screw_ws/log/
+
+# Recorded sensor/bag data
+recordings/
+*.mcap
+*.db3
+
+# Upstream official driver repo (RealManRobot/ros2_rm_robot humble @ 5f6c295)
+rm_screw_ws/src/ros2_rm_robot/
+
+# Python / C++ / IDE / OS temporary files
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.vscode/
+.DS_Store
+*.swp
+*~

@@ -1,0 +1,26 @@
+# Project-owned rm_driver parameters for RM65-6F (does not modify ros2_rm_robot).
+# Default udp_cycle = 5 ms (200 Hz). Pass udp_cycle_ms:=10 at launch for 100 Hz.
+rm_driver:
+  ros__parameters:
+    arm_ip: "192.168.1.18"
+    tcp_port: 8080
+
+    arm_type: "RM_65"
+    arm_dof: 6
+
+    udp_ip: "192.168.1.10"
+    udp_cycle: 5                   # 5 ms = 200 Hz (must be multiple of 5 ms)
+    udp_port: 8089
+    udp_force_coordinate: 2        # 0=sensor, 1=work, 2=tool
+    udp_hand: false
+    udp_plus_base: false
+    udp_plus_state: false
+    udp_joint_speed_state: true
+    udp_lift_state: false
+    udp_expand_state: false
+    udp_arm_current_status: true   # Enabled to record robot arm status enum
+    udp_aloha_state: false
+    trajectory_mode: 0
+    radio: 0
+
+    arm_joints: ["joint1", "joint2", "joint3", "joint4", "joint5", "joint6"]

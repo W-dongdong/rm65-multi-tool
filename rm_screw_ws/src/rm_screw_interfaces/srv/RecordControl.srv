@@ -1,0 +1,8 @@
+# Start or stop synchronized MCAP recording.
+bool start
+string session_name
+bool include_depth
+---
+bool success
+string bag_path
+string message

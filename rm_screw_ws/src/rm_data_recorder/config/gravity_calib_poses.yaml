@@ -1,0 +1,18 @@
+# Template joint poses (RADIANS) for manual offline gravity-compensation calibration.
+# WARNING: Verify every pose is collision-free above your physical workbench before running!
+speed_percent: 15
+settle_sec: 1.0
+samples_per_pose: 80
+max_force_rms_n: 0.5
+max_torque_rms_nm: 0.05
+
+# 6-DOF joint angles in radians: [j1, j2, j3, j4, j5, j6]
+poses_rad:
+  - [0.0, -0.35, -1.05, 0.0, 1.05, 0.0]
+  - [0.0, -0.35, -1.05, 0.0, -0.52, 0.0]
+  - [0.0, -0.35, -1.05, 0.0, -0.52, 3.14159]
+  - [0.0, -0.35, -1.05, 0.0, -2.09, 0.0]
+  - [0.0, -0.35, -1.05, 1.5708, -0.52, 0.0]
+  - [0.0, -0.35, -1.05, -1.5708, -0.52, 0.0]
+  - [0.35, -0.35, -1.05, 0.7854, 0.52, 1.5708]
+  - [-0.35, -0.35, -1.05, -0.7854, 0.52, -1.5708]

@@ -1,0 +1,8 @@
+# Switch active tool profile for host arbitrary-pose gravity compensation (zero robot motion).
+string tool_profile
+bool reload_yaml
+---
+bool success
+bool gravity_comp_valid
+string active_tool_profile
+string message
