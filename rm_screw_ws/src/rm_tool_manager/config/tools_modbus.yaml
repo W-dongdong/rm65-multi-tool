@@ -1,0 +1,87 @@
+# RS485 Modbus-RTU configuration for RM65-6F multi-tool quick-change system.
+# All register addresses, scale factors, and timeouts are parameterized here so
+# real-hardware bringup requires zero C++ source edits.
+
+bus:
+  transport_mode: "mock"        # "mock" | "rm_driver" | "serial_rtu"
+  controller_type: 4            # 4 = RM65-6F Gen-4 controller; 3 = Gen-3 controller
+  rm_driver_port_type: 1        # 1 = tool-end Modbus master; 0 = controller-end
+  rm_driver_coil_on_value: 1    # value sent in rm_driver single-coil write (1 or 255/0xFF00 per firmware; verify on real arm)
+  init_tool_voltage: true       # set RM65 flange 24V (type=3) once at startup; NEVER turned off during swaps
+  init_rs485_mode: true         # set RM65 tool-end RS485 mode=1, baudrate=115200 once at startup
+  serial_port: "/dev/ttyUSB0"
+  baudrate: 115200
+  min_frame_gap_ms: 25          # >= 25 ms mandatory (Jodell EVS manual requires > 20 ms)
+  timeout_ms: 300
+  max_retries: 2
+  power_on_boot_delay_ms: 1000  # wait for tool MCU startup after QuickLink turns 24V ON
+  heartbeat_hz: 8.0             # polls QuickLink + currently mounted tool only (>1Hz prevents Jodell 1s commOverTim)
+  heartbeat_fail_threshold: 3
+
+cross_module_sync:
+  enable_recorder_sync: true
+  recorder_service: "/robot_state_aggregator/set_tool_profile"
+  enable_orchestrator_sync: true
+  orchestrator_node: "/trajectory_recorder_replayer_node"
+
+# Initial TCP offsets (m) pending final vernier caliper measurement on assembled hardware.
+tcp_offsets_m:
+  empty_quicklink: [0.0, 0.0, 0.071]
+  suction_evs01: [0.0, 0.0, 0.220]     # TODO(caliper): measure L2 + rmu01024 + EVS01 + cup tip
+  gripper_90d: [0.0, 0.0, 0.276]       # ~71mm L2 + 205mm CTAG2F90-D (+ rmu01031 plate)
+  screwdriver: [0.0, 0.0, 0.250]       # TODO(caliper): measure L2 + adapter + screwdriver bit tip
+
+quicklink_l2:
+  slave_id: 1
+  coil_lock: 0x0000
+  coil_power: 0x0001
+  reg_temp: 0x0000
+  reg_firmware: 0x0001
+  reg_error_v1_1: 0x0004
+  reg_lock_detail_v1_1: 0x0005
+  lock_verify_timeout_ms: 1500
+  power_verify_timeout_ms: 1000
+
+suction_evs01:
+  slave_id: 9                          # Factory default 9 (does not collide with QuickLink ID 1)
+  reg_ctrl: 0x03E8
+  reg_adv_param: 0x03E9
+  reg_mode: 0x03ED
+  reg_status: 0x07D0
+  reg_fault: 0x07D1
+  reg_vacuum: 0x07D2
+  reg_temp_volt: 0x07D6
+  default_target_vacuum_pct: 60
+  default_min_vacuum_pct: 30
+  default_timeout_100ms: 30
+  max_vacuum_pct: 70
+
+gripper_90d:
+  slave_id: 3                          # MUST change factory ID 1 -> 3 offline before connecting to shared bus
+  reg_enable: 0x0100
+  reg_target_pos: 0x0102               # 32-bit big-endian (0x0102 hi, 0x0103 lo)
+  reg_speed: 0x0104
+  reg_force: 0x0105                    # Note: verify 0x0105 vs legacy 0x011C on CTAG2F90-D
+  reg_trigger: 0x0108
+  reg_torque_reached: 0x0601
+  reg_pos_reached: 0x0602
+  reg_ready: 0x0604
+  reg_real_pos: 0x0609                 # 32-bit big-endian (0x0609 hi, 0x060A lo)
+  reg_current: 0x060C
+  reg_alarm: 0x0612
+  pos_units_per_mm: 100.0
+  max_stroke_mm: 90.0
+  open_position_mm: 90.0
+  close_position_mm: 0.0
+  default_speed_pct: 50
+  default_force_pct: 50
+  move_timeout_ms: 3000
+
+screwdriver:
+  slave_id: 4                          # TODO(register): verify relay module ID and coil map
+  coil_forward: 0x0000
+  coil_reverse: 0x0001
+  supports_reverse: true
+  coil_on_value: 1
+  max_run_duration_s: 6.0              # Hard software watchdog prevents stripped threads / stall overheat
+  default_run_duration_s: 2.5

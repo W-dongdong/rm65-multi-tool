@@ -1,0 +1,181 @@
+#include "rm_tool_manager/tool_config.hpp"
+
+#include <stdexcept>
+#include <vector>
+
+#include <yaml-cpp/yaml.h>
+
+namespace rm_tool_manager
+{
+
+namespace
+{
+
+template <typename T>
+T read_or(const YAML::Node & node, const char * key, const T & fallback)
+{
+  if (!node || !node.IsMap() || !node[key]) {
+    return fallback;
+  }
+  return node[key].as<T>();
+}
+
+uint8_t read_u8(const YAML::Node & node, const char * key, uint8_t fallback)
+{
+  int val = read_or<int>(node, key, static_cast<int>(fallback));
+  if (val < 1 || val > 247) {
+    throw std::runtime_error(std::string("Invalid Modbus slave_id for key ") + key);
+  }
+  return static_cast<uint8_t>(val);
+}
+
+uint16_t read_u16(const YAML::Node & node, const char * key, uint16_t fallback)
+{
+  int val = read_or<int>(node, key, static_cast<int>(fallback));
+  if (val < 0 || val > 0xFFFF) {
+    throw std::runtime_error(std::string("Invalid uint16 register/coil address for key ") + key);
+  }
+  return static_cast<uint16_t>(val);
+}
+
+}  // namespace
+
+ToolSystemConfig ToolSystemConfig::defaults()
+{
+  ToolSystemConfig cfg;
+  cfg.tcp_offsets_m["empty_quicklink"] = {0.0, 0.0, 0.071};
+  cfg.tcp_offsets_m["suction_evs01"] = {0.0, 0.0, 0.220};
+  cfg.tcp_offsets_m["gripper_90d"] = {0.0, 0.0, 0.276};
+  cfg.tcp_offsets_m["screwdriver"] = {0.0, 0.0, 0.250};
+  return cfg;
+}
+
+ToolSystemConfig ToolSystemConfig::load_from_yaml(const std::string & yaml_path)
+{
+  ToolSystemConfig cfg = defaults();
+  YAML::Node root = YAML::LoadFile(yaml_path);
+  if (!root || !root.IsMap()) {
+    throw std::runtime_error("Invalid YAML config file: " + yaml_path);
+  }
+
+  if (const auto b = root["bus"]) {
+    cfg.bus.transport_mode = read_or<std::string>(b, "transport_mode", cfg.bus.transport_mode);
+    cfg.bus.controller_type = read_or<int>(b, "controller_type", cfg.bus.controller_type);
+    cfg.bus.rm_driver_port_type =
+      read_or<int>(b, "rm_driver_port_type", cfg.bus.rm_driver_port_type);
+    cfg.bus.rm_driver_coil_on_value =
+      read_or<int>(b, "rm_driver_coil_on_value", cfg.bus.rm_driver_coil_on_value);
+    cfg.bus.init_tool_voltage = read_or<bool>(b, "init_tool_voltage", cfg.bus.init_tool_voltage);
+    cfg.bus.init_rs485_mode = read_or<bool>(b, "init_rs485_mode", cfg.bus.init_rs485_mode);
+    cfg.bus.serial_port = read_or<std::string>(b, "serial_port", cfg.bus.serial_port);
+    cfg.bus.baudrate = read_or<int>(b, "baudrate", cfg.bus.baudrate);
+    cfg.bus.min_frame_gap_ms = read_or<int>(b, "min_frame_gap_ms", cfg.bus.min_frame_gap_ms);
+    cfg.bus.timeout_ms = read_or<int>(b, "timeout_ms", cfg.bus.timeout_ms);
+    cfg.bus.max_retries = read_or<int>(b, "max_retries", cfg.bus.max_retries);
+    cfg.bus.power_on_boot_delay_ms =
+      read_or<int>(b, "power_on_boot_delay_ms", cfg.bus.power_on_boot_delay_ms);
+    cfg.bus.heartbeat_hz = read_or<double>(b, "heartbeat_hz", cfg.bus.heartbeat_hz);
+    cfg.bus.heartbeat_fail_threshold =
+      read_or<int>(b, "heartbeat_fail_threshold", cfg.bus.heartbeat_fail_threshold);
+  }
+
+  if (const auto s = root["cross_module_sync"]) {
+    cfg.cross_module_sync.enable_recorder_sync =
+      read_or<bool>(s, "enable_recorder_sync", cfg.cross_module_sync.enable_recorder_sync);
+    cfg.cross_module_sync.recorder_service =
+      read_or<std::string>(s, "recorder_service", cfg.cross_module_sync.recorder_service);
+    cfg.cross_module_sync.enable_orchestrator_sync =
+      read_or<bool>(s, "enable_orchestrator_sync", cfg.cross_module_sync.enable_orchestrator_sync);
+    cfg.cross_module_sync.orchestrator_node =
+      read_or<std::string>(s, "orchestrator_node", cfg.cross_module_sync.orchestrator_node);
+  }
+
+  if (const auto t = root["tcp_offsets_m"]; t && t.IsMap()) {
+    for (const auto & kv : t) {
+      const std::string key = kv.first.as<std::string>();
+      const auto arr = kv.second.as<std::vector<double>>();
+      if (arr.size() != 3) {
+        throw std::runtime_error("tcp_offsets_m entry must have 3 values: " + key);
+      }
+      cfg.tcp_offsets_m[key] = {arr[0], arr[1], arr[2]};
+    }
+  }
+
+  if (const auto q = root["quicklink_l2"]) {
+    cfg.quicklink.slave_id = read_u8(q, "slave_id", cfg.quicklink.slave_id);
+    cfg.quicklink.coil_lock = read_u16(q, "coil_lock", cfg.quicklink.coil_lock);
+    cfg.quicklink.coil_power = read_u16(q, "coil_power", cfg.quicklink.coil_power);
+    cfg.quicklink.reg_temp = read_u16(q, "reg_temp", cfg.quicklink.reg_temp);
+    cfg.quicklink.reg_firmware = read_u16(q, "reg_firmware", cfg.quicklink.reg_firmware);
+    cfg.quicklink.reg_error_v1_1 = read_u16(q, "reg_error_v1_1", cfg.quicklink.reg_error_v1_1);
+    cfg.quicklink.reg_lock_detail_v1_1 =
+      read_u16(q, "reg_lock_detail_v1_1", cfg.quicklink.reg_lock_detail_v1_1);
+    cfg.quicklink.lock_verify_timeout_ms =
+      read_or<int>(q, "lock_verify_timeout_ms", cfg.quicklink.lock_verify_timeout_ms);
+    cfg.quicklink.power_verify_timeout_ms =
+      read_or<int>(q, "power_verify_timeout_ms", cfg.quicklink.power_verify_timeout_ms);
+  }
+
+  if (const auto e = root["suction_evs01"]) {
+    cfg.suction.slave_id = read_u8(e, "slave_id", cfg.suction.slave_id);
+    cfg.suction.reg_ctrl = read_u16(e, "reg_ctrl", cfg.suction.reg_ctrl);
+    cfg.suction.reg_adv_param = read_u16(e, "reg_adv_param", cfg.suction.reg_adv_param);
+    cfg.suction.reg_mode = read_u16(e, "reg_mode", cfg.suction.reg_mode);
+    cfg.suction.reg_status = read_u16(e, "reg_status", cfg.suction.reg_status);
+    cfg.suction.reg_fault = read_u16(e, "reg_fault", cfg.suction.reg_fault);
+    cfg.suction.reg_vacuum = read_u16(e, "reg_vacuum", cfg.suction.reg_vacuum);
+    cfg.suction.reg_temp_volt = read_u16(e, "reg_temp_volt", cfg.suction.reg_temp_volt);
+    cfg.suction.default_target_vacuum_pct =
+      read_or<int>(e, "default_target_vacuum_pct", cfg.suction.default_target_vacuum_pct);
+    cfg.suction.default_min_vacuum_pct =
+      read_or<int>(e, "default_min_vacuum_pct", cfg.suction.default_min_vacuum_pct);
+    cfg.suction.default_timeout_100ms =
+      read_or<int>(e, "default_timeout_100ms", cfg.suction.default_timeout_100ms);
+    cfg.suction.max_vacuum_pct = read_or<int>(e, "max_vacuum_pct", cfg.suction.max_vacuum_pct);
+  }
+
+  if (const auto g = root["gripper_90d"]) {
+    cfg.gripper.slave_id = read_u8(g, "slave_id", cfg.gripper.slave_id);
+    cfg.gripper.reg_enable = read_u16(g, "reg_enable", cfg.gripper.reg_enable);
+    cfg.gripper.reg_target_pos = read_u16(g, "reg_target_pos", cfg.gripper.reg_target_pos);
+    cfg.gripper.reg_speed = read_u16(g, "reg_speed", cfg.gripper.reg_speed);
+    cfg.gripper.reg_force = read_u16(g, "reg_force", cfg.gripper.reg_force);
+    cfg.gripper.reg_trigger = read_u16(g, "reg_trigger", cfg.gripper.reg_trigger);
+    cfg.gripper.reg_torque_reached =
+      read_u16(g, "reg_torque_reached", cfg.gripper.reg_torque_reached);
+    cfg.gripper.reg_pos_reached = read_u16(g, "reg_pos_reached", cfg.gripper.reg_pos_reached);
+    cfg.gripper.reg_ready = read_u16(g, "reg_ready", cfg.gripper.reg_ready);
+    cfg.gripper.reg_real_pos = read_u16(g, "reg_real_pos", cfg.gripper.reg_real_pos);
+    cfg.gripper.reg_current = read_u16(g, "reg_current", cfg.gripper.reg_current);
+    cfg.gripper.reg_alarm = read_u16(g, "reg_alarm", cfg.gripper.reg_alarm);
+    cfg.gripper.pos_units_per_mm =
+      read_or<double>(g, "pos_units_per_mm", cfg.gripper.pos_units_per_mm);
+    cfg.gripper.max_stroke_mm = read_or<double>(g, "max_stroke_mm", cfg.gripper.max_stroke_mm);
+    cfg.gripper.open_position_mm =
+      read_or<double>(g, "open_position_mm", cfg.gripper.open_position_mm);
+    cfg.gripper.close_position_mm =
+      read_or<double>(g, "close_position_mm", cfg.gripper.close_position_mm);
+    cfg.gripper.default_speed_pct =
+      read_or<int>(g, "default_speed_pct", cfg.gripper.default_speed_pct);
+    cfg.gripper.default_force_pct =
+      read_or<int>(g, "default_force_pct", cfg.gripper.default_force_pct);
+    cfg.gripper.move_timeout_ms = read_or<int>(g, "move_timeout_ms", cfg.gripper.move_timeout_ms);
+  }
+
+  if (const auto d = root["screwdriver"]) {
+    cfg.screwdriver.slave_id = read_u8(d, "slave_id", cfg.screwdriver.slave_id);
+    cfg.screwdriver.coil_forward = read_u16(d, "coil_forward", cfg.screwdriver.coil_forward);
+    cfg.screwdriver.coil_reverse = read_u16(d, "coil_reverse", cfg.screwdriver.coil_reverse);
+    cfg.screwdriver.supports_reverse =
+      read_or<bool>(d, "supports_reverse", cfg.screwdriver.supports_reverse);
+    cfg.screwdriver.coil_on_value = read_or<int>(d, "coil_on_value", cfg.screwdriver.coil_on_value);
+    cfg.screwdriver.max_run_duration_s =
+      read_or<double>(d, "max_run_duration_s", cfg.screwdriver.max_run_duration_s);
+    cfg.screwdriver.default_run_duration_s =
+      read_or<double>(d, "default_run_duration_s", cfg.screwdriver.default_run_duration_s);
+  }
+
+  return cfg;
+}
+
+}  // namespace rm_tool_manager

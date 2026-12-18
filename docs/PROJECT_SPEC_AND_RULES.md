@@ -38,10 +38,10 @@
    - **挂载工具后**：发送机械锁紧指令 → 读回状态寄存器确认已锁紧 → 开启工具侧 24V 电源 → 延时 `0.5~1.5s` 后再初始化新工具。
    - **禁止断错电**：换工具期间绝对不能关闭 RM65-6F 机械臂末端法兰自带的 24V 输出，否则快换头自身会断电无法动作。
 2. **RS485 总线互斥锁**：
-   - 快换（Slave ID `1`）、吸盘（ID `2`）、夹爪（ID `3`）、螺丝刀继电器（ID `4`）共用机械臂末端同一条 RS485（Modbus-RTU，规划波特率 `115200, 8N1`）总线。
-   - **禁止**为不同末端启动多个独立串口驱动节点抢占总线；所有 Modbus 读写必须收口到统一节点（`tool_manager_node`），通过 `rm_driver` 的 Modbus 话题串行收发并加**线程互斥锁（Mutex）**。
+   - 快换（Slave ID `1`）、吸盘（出厂默认 ID `9`，可选改 `2`）、夹爪（出厂默认 `1` 与快换撞号，**上机前必改 ID `3`**）、螺丝刀继电器（预改 ID `4`）共用机械臂末端同一条 RS485（Modbus-RTU，统一 **`115200, 8N1`**，帧间隔 **`>= 25 ms`**）总线。
+   - **禁止**为不同末端启动多个独立串口驱动节点抢占总线；所有 Modbus 读写必须收口到统一节点（`tool_manager_node`），通过 `rm_driver` 的 Modbus 话题（严格使用 `rclcpp::ParametersQoS()`）串行收发并加**线程互斥锁（Mutex）**。详情见 `docs/rm_tool_manager_and_hardware_guide.md`。
 3. **定制螺丝刀供电安全**：
-   - 必须物理核实螺丝刀动力电走独立外部电源，严防直接从 RM65 末端 1.5A 电源口取电导致烧毁。
+   - 必须物理核实螺丝刀动力电走独立外部电源，严防直接从 RM65 末端 1.5A 电源口取电导致烧毁（大功率动力线可经 QuickLink L2 外侧 `10pin` 扩展 IO 模块透传，单针耐流 `5A`、最高 `220V`）。
 4. **SpaceMouse 遥操作防撞链**：
    - 任何映射到机械臂运动的代码必须完整包含：**看门狗超时急停（>150 ms 无消息速度归零）**、**安全使能键（Deadman Switch）**、**连续死区**、**指数微调曲线**、**非对称一阶低通滤波（加速平滑 $\alpha_{up}\approx 0.25$，松手快停 $\alpha_{down}\approx 0.7$）**、**硬速度限幅**与 **Z 轴桌面防撞软限位**。
 
@@ -58,8 +58,8 @@
 
 | 配件 | 参考链接 | 状态 |
 | :--- | :--- | :--- |
-| **朝闻道 QuickLink L2** | 产品选型：`https://alidocs.dingtalk.com/i/p/NE0VzgAErrZmJepPRBGvENVRJZYOWmDA`<br>网站：`https://www.taobotics.com/`<br>L2 手册：`https://alidocs.dingtalk.com/i/p/NE0VzgAErrZmJepPRBGvEOxwoORgYmDA` | 待向甲方/登录提取 Modbus 寄存器表 |
-| **睿尔曼 RM65-6F** | 官方参数：`https://develop.realman-robotics.com/robot/robotParameter/RM65OntologyParameters/`<br>ROS 2 驱动：`https://github.com/RealManRobot/ros2_rm_robot`（`humble` 分支） | 已拉取并编译 |
-| **知行 CTAG2F90-D** | 官方参数：`https://www.changingtek.com/service#pro3` | 待核对寄存器表与统一 Slave ID `3` |
-| **钧舵 JODELLEVS01** | 官方参数：`https://jodell.dongmao-drive.com/pdetail?id=11`<br>资料下载：`https://jodell.dongmao-drive.com/download.html` | 待核对寄存器表与统一 Slave ID `2` |
-| **SpaceMouse / D435i+D455 / 定制螺丝刀** | 原资料未提供链接 | 定制螺丝刀待补协议表与独立供电确认 |
+| **朝闻道 QuickLink L2** | 产品选型：`https://alidocs.dingtalk.com/i/p/NE0VzgAErrZmJepPRBGvENVRJZYOWmDA`<br>网站：`https://www.taobotics.com/`<br>L2 手册：`https://alidocs.dingtalk.com/i/p/NE0VzgAErrZmJepPRBGvEOxwoORgYmDA` | **已提取 V1.0/V1.1 完整协议、7pin 航插/XT30PB/10pin 扩展 IO 线序及尺寸重量**（见 `docs/rm_tool_manager_and_hardware_guide.md`） |
+| **睿尔曼 RM65-6F** | 官方参数：`https://develop.realman-robotics.com/robot/robotParameter/RM65OntologyParameters/`<br>ROS 2 驱动：`https://github.com/RealManRobot/ros2_rm_robot`（`humble` 分支） | 已拉取并编译（已核实 `rm_driver.cpp` 末端 6 芯航插与 v3/v4 Modbus 话题格式） |
+| **知行 CTAG2F90-D** | 官方参数：`https://www.changingtek.com/service#pro3` | **已提取外形尺寸（205~222.5mm/0.8kg）、9 芯线序及 V1.1.1 通用协议（`0x0100~0x0614`）；上机前将 ID `1→3` 并 1 分钟只读核对伺服版寄存器** |
+| **钧舵 JODELLEVS01** | 官方参数：`https://jodell.dongmao-drive.com/pdetail?id=11`<br>资料下载：`https://jodell.dongmao-drive.com/download.html` | **已提取完整协议、Python SDK（`EvsClawControl_01`）与 12 芯线序**（默认 `115200 8N1`，出厂 ID `9` 不撞号） |
+| **SpaceMouse / D435i+D455 / 定制螺丝刀** | 原资料未提供链接 | 定制螺丝刀待补 485 继电器型号/寄存器表，并核查动力电走独立电源（见 `docs/rm_tool_manager_and_hardware_guide.md`） |

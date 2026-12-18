@@ -17,6 +17,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/RecorderStatus.msg"
   "srv/RecordControl.srv"
   "srv/SetToolProfile.srv"
+  "srv/ToolControl.srv"
   DEPENDENCIES builtin_interfaces std_msgs geometry_msgs
 )
 

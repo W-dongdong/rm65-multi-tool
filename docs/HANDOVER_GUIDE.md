@@ -135,15 +135,19 @@
 5. **3 分钟真机联合稳定性验证**：200Hz 驱动 + 双相机 `640×480@30Hz` 连续录制 3 分钟，确认 `/data_recorder/status` 无掉线/时钟偏移告警；若 CPU 负载偏高，启动时直接传 `udp_cycle_ms:=10` 降为 100Hz。
 6. **手动标定 4 套重力补偿参数**：在台面上方核实 `config/gravity_calib_poses.yaml` 的 8 个关节角无碰撞后，分别对空载快换、吸盘、夹爪、螺丝刀各跑一次 `gravity_calibration`。
 
-### 5.2 待向甲方催齐的 3 项硬件资料
-1. **朝闻道 QuickLink L2 在线手册（钉钉文档）**：提取锁紧/解锁、工具侧 24V 电源开关、状态查询的 Modbus 寄存器地址表及触点最大电流。
-2. **定制电动螺丝刀 RS485 继电器**：确认型号、Modbus 协议表、是否支持软件正反转，以及**物理核查动力电独立供电接线**。
-3. **吸盘（EVS01）与夹爪（CTAG2F90-D）寄存器核对 + 离线统一参数**：预先离线把 4 台 RS485 设备统一改为波特率 `115200 8N1`，Slave ID 依次设为 `1 / 2 / 3 / 4`。
+### 5.2 硬件资料提取进展与剩余待核实清单（详情见 `docs/rm_tool_manager_and_hardware_guide.md`）
+1. **已全部提取固化的 3 套资料**：
+   - **朝闻道 QuickLink L2**：已提取 V1.0/V1.1 完整 Modbus 协议、`7pin` 航插/`XT30PB`（`3A` 额定/`3.6A` 峰值）/`10pin` 扩展 IO（`5A/pin`）线序、厚 `71mm`、重 `0.551kg`。
+   - **钧舵 EVS01 电动吸盘**：已提取 V1.1 完整 Modbus 协议、`EvsClawControl_01` SDK 源码与 12 芯线序（出厂默认 `115200 8N1`、ID `9`）。
+   - **知行 CTAG2F90-D 夹爪**：已提取外形尺寸（长 `205~222.5mm`、自重 `0.8kg`、`24V/1A`）、9 芯线序及 V1.1.1 通用临时区协议（`0x0100~0x0614`）；注意出厂默认 ID `1` 与快换冲突，**上机前必须单台改设为 ID `3`** 并用 1 分钟只读确认伺服版寄存器偏移。
+2. **仅剩的待补/待测项**：
+   - **定制电动螺丝刀 RS485 继电器**：待向甲方/电控确认具体继电器型号与寄存器表（是否支持正反转），并物理核实动力电走独立电源（推荐经快换 `10pin` 扩展 IO 模块透传）。
+   - **4 套装配体 `tcp_offset_xyz` 实测**：装好转接板、吸嘴与批头后，用游标卡尺测出真实末端长度并填入配置。
 
 ### 5.3 后续待开发的 3 个 ROS 2 功能包 + Gazebo
-1. **`rm_tool_manager`**：封装 `rm_driver` 的末端 Modbus-RTU 读写话题，内部加 **RS485 总线互斥锁**，实现 **5 步严禁带电热插拔状态机**，发布 `/tool_manager/state`（`ToolSystemState.msg` 已在 `rm_screw_interfaces` 预留）。
+1. **`rm_tool_manager`（架构已定稿，待确认施工）**：按 `docs/rm_tool_manager_and_hardware_guide.md` 四层架构实现——单节点 Mutex 串口总线（`25ms` 间隔、`ParametersQoS()`、自动适配 v3/v4 多寄存器写法）+ 4 台设备真实协议/YAML 驱动 + 严禁带电热插拔状态机 + 换工具自动联动切换 `rm_data_recorder` 重力参数与 `rm_task_orchestrator` 工具长度偏置，并带 `mock` 虚拟 4 从站测试。
 2. **`rm_spacemouse_teleop`**：**已完成（待真机手感微调）**——C++ KDL `rm_65_6f.urdf` 雅可比速度解算 → `/rm_driver/movej_canfd_cmd`（弧度，亦支持切 `movep_canfd`），含统一比例限位停机（不扯偏其他轴）、无万向锁、150ms 看门狗、使能键、Z 轴桌面软限位与一键采点。
-3. **`rm_task_orchestrator`**：轨迹重播状态机 + 12 孔阵列自动推算 + 集成 `DataRecorderClient` 同步录包 + 顶层 `bringup.launch.py`。**已补充安全约束需求（待实现）**：规划与校验必须计入当前安装工具的 **末端长度偏置 `tcp_offset_xyz`**（按 4 套 `tool_profile`：`empty_quicklink` / `suction_evs01` / `gripper_90d` / `screwdriver` 分别配置，不可只算到 `Link6` 法兰），检查全连杆及工具尖端的桌面最低安全高度 **`min_safe_z_m`**；若起止点合法但中段弧线低于安全高度，自动插入安全高空门形过渡点（`safe_arch_z_m`）重新规划，若起止点本身违规低于桌面则直接拦截报错。
+3. **`rm_task_orchestrator`**：轨迹重播（`trajectory_replayer`）、示教采点与 S 曲线/直线规划（`linear_scurve` SVD-DLS）、`tcp_offset_xyz` 工具长度防撞约束 A 及自动高空门形避障约束 B 已完成并在 60 工况极压测试全过；**剩余待集成**：接入 `rm_tool_manager` 实现「吸盘取放工件 1 → 换夹爪放工件 2 → 换螺丝刀 12 孔打螺丝」全自动状态机、同步录包与 `bringup.launch.py`。
 4. **Gazebo 仿真与三维模型**：汇总机械侧工装模型（如 `Master.STEP`）与 `rm_models` / `realsense2_description`；在向用户确认安装 Gazebo Fortress 依赖后，跑通仿真演示与离线 `BaseBagExporter` 实现。
 5. **后期调参与服务启停 UI（新增规划需求）**：开发独立控制面板 UI，集中负责各模块服务启动/停止（`rm_data_recorder`、`rm_task_orchestrator`、`rm_spacemouse_teleop`、`rm_tool_manager`）与实时动态调参——重点包含**安全高度参数在线调节（`min_safe_z_m` 最低禁止下探高度、`safe_arch_z_m` 自动门形抬升高度）**、4 套末端工具长度 `tcp_offset_xyz` 与运动速度倍率。
 
@@ -190,8 +194,9 @@ sudo systemctl stop spacenavd
 ---
 
 ## 7. 工作区相关文档索引
-- `~/Desktop/robot_arm/README.md` — 工作区总入口导航
-- `~/Desktop/robot_arm/docs/PROJECT_SPEC_AND_RULES.md` — 原始项目需求、硬件安全红线与官方附件链接汇总
-- `~/Desktop/robot_arm/docs/rm_data_recorder_dev_guide.md` — 数据记录模块详细接口、消息字段、参数与实测报告
-- `~/Desktop/robot_arm/docs/community_audit_and_reuse_plan.md` — 社区开源仓库源码级审计与后续复用清单
+- `~/Desktop/robot_arm_dev/README.md` — `dev` 开发分支工作区总入口导航
+- `~/Desktop/robot_arm_dev/docs/PROJECT_SPEC_AND_RULES.md` — 原始项目需求、硬件安全红线与官方附件链接汇总
+- `~/Desktop/robot_arm_dev/docs/rm_tool_manager_and_hardware_guide.md` — **末端机械组合、电气线序、3 款末端完整 Modbus-RTU 协议与 `rm_tool_manager` 架构设计手册**
+- `~/Desktop/robot_arm_dev/docs/rm_data_recorder_dev_guide.md` — 数据记录模块详细接口、消息字段、参数与实测报告
+- `~/Desktop/robot_arm_dev/docs/community_audit_and_reuse_plan.md` — 社区开源仓库源码级审计与后续复用清单
 

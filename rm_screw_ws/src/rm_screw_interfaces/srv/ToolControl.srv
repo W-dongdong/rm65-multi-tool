@@ -1,0 +1,22 @@
+# Unified single-entry service for QuickLink L2 and all RS485 end-effector tools.
+# Service name: /tool_manager/control
+#
+# target: "quicklink" | "suction" | "gripper" | "screwdriver"
+# action:
+#   quicklink:   "mount" | "unmount" | "lock" | "unlock" | "power_on" | "power_off" | "status"
+#   suction:     "suck" | "release" | "stop" | "enable" | "status"
+#   gripper:     "move" | "open" | "close" | "enable" | "disable" | "status"
+#   screwdriver: "start" | "stop" | "reverse" | "status"
+string target
+string action
+string tool_profile
+float64 value
+float64 aux_value
+float64 limit_value
+bool wait_done
+---
+bool success
+string state_name
+int32 error_code
+ToolSystemState state
+string message

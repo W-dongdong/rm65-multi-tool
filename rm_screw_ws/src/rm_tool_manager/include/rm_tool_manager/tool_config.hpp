@@ -1,0 +1,114 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <map>
+#include <string>
+
+namespace rm_tool_manager
+{
+
+struct BusConfig
+{
+  std::string transport_mode{"mock"};
+  int controller_type{4};
+  int rm_driver_port_type{1};
+  int rm_driver_coil_on_value{1};
+  bool init_tool_voltage{true};
+  bool init_rs485_mode{true};
+  std::string serial_port{"/dev/ttyUSB0"};
+  int baudrate{115200};
+  int min_frame_gap_ms{25};
+  int timeout_ms{300};
+  int max_retries{2};
+  int power_on_boot_delay_ms{1000};
+  double heartbeat_hz{8.0};
+  int heartbeat_fail_threshold{3};
+};
+
+struct CrossModuleSyncConfig
+{
+  bool enable_recorder_sync{true};
+  std::string recorder_service{"/robot_state_aggregator/set_tool_profile"};
+  bool enable_orchestrator_sync{true};
+  std::string orchestrator_node{"/trajectory_recorder_replayer_node"};
+};
+
+struct QuickLinkConfig
+{
+  uint8_t slave_id{1};
+  uint16_t coil_lock{0x0000};
+  uint16_t coil_power{0x0001};
+  uint16_t reg_temp{0x0000};
+  uint16_t reg_firmware{0x0001};
+  uint16_t reg_error_v1_1{0x0004};
+  uint16_t reg_lock_detail_v1_1{0x0005};
+  int lock_verify_timeout_ms{1500};
+  int power_verify_timeout_ms{1000};
+};
+
+struct SuctionConfig
+{
+  uint8_t slave_id{9};
+  uint16_t reg_ctrl{0x03E8};
+  uint16_t reg_adv_param{0x03E9};
+  uint16_t reg_mode{0x03ED};
+  uint16_t reg_status{0x07D0};
+  uint16_t reg_fault{0x07D1};
+  uint16_t reg_vacuum{0x07D2};
+  uint16_t reg_temp_volt{0x07D6};
+  int default_target_vacuum_pct{60};
+  int default_min_vacuum_pct{30};
+  int default_timeout_100ms{30};
+  int max_vacuum_pct{70};
+};
+
+struct GripperConfig
+{
+  uint8_t slave_id{3};
+  uint16_t reg_enable{0x0100};
+  uint16_t reg_target_pos{0x0102};
+  uint16_t reg_speed{0x0104};
+  uint16_t reg_force{0x0105};
+  uint16_t reg_trigger{0x0108};
+  uint16_t reg_torque_reached{0x0601};
+  uint16_t reg_pos_reached{0x0602};
+  uint16_t reg_ready{0x0604};
+  uint16_t reg_real_pos{0x0609};
+  uint16_t reg_current{0x060C};
+  uint16_t reg_alarm{0x0612};
+  double pos_units_per_mm{100.0};
+  double max_stroke_mm{90.0};
+  double open_position_mm{90.0};
+  double close_position_mm{0.0};
+  int default_speed_pct{50};
+  int default_force_pct{50};
+  int move_timeout_ms{3000};
+};
+
+struct ScrewdriverConfig
+{
+  uint8_t slave_id{4};
+  uint16_t coil_forward{0x0000};
+  uint16_t coil_reverse{0x0001};
+  bool supports_reverse{true};
+  int coil_on_value{1};
+  double max_run_duration_s{6.0};
+  double default_run_duration_s{2.5};
+};
+
+struct ToolSystemConfig
+{
+  BusConfig bus;
+  CrossModuleSyncConfig cross_module_sync;
+  std::map<std::string, std::array<double, 3>> tcp_offsets_m;
+  QuickLinkConfig quicklink;
+  SuctionConfig suction;
+  GripperConfig gripper;
+  ScrewdriverConfig screwdriver;
+
+  static ToolSystemConfig load_from_yaml(const std::string & yaml_path);
+  static ToolSystemConfig defaults();
+};
+
+}  // namespace rm_tool_manager
