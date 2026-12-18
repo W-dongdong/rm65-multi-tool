@@ -27,12 +27,25 @@ struct PlannerLimits
   double max_linear_vel_m_s{0.06};
   double max_linear_acc_m_s2{0.25};
   double max_linear_jerk_m_s3{1.5};
+
+  // End-effector tool geometry & desk safety-height constraints (Constraints A & B)
+  std::string tool_profile{"none"};
+  Eigen::Vector3d tcp_offset_xyz{Eigen::Vector3d::Zero()};
+  bool enable_safety_height_guard{true};
+  bool enable_auto_arch_replan{true};
+  double min_safe_z_m{0.02};
+  double safe_arch_z_m{0.24};
+
+  // Robust Cartesian linear S-curve parameters
+  double linear_rot_equiv_radius_m{0.20};
+  double linear_max_pos_err_mm{1.5};
+  double linear_max_rot_err_deg{1.5};
 };
 
 struct TaughtWaypoint
 {
   std::string name;
-  std::string role{"checkpoint"};         // "start" | "checkpoint" | "end"
+  std::string role{"checkpoint"};          // "start" | "checkpoint" | "end"
   std::string motion_type{"joint_scurve"}; // "joint_scurve" | "linear_scurve"
   bool stop_at_point{false};
   std::array<double, 6> q{};
@@ -68,6 +81,9 @@ struct TrajectoryQualityMetrics
   double max_linear_lateral_err_mm{0.0};
   double max_linear_rot_err_deg{0.0};
   bool all_axes_time_synced{true};
+  double min_arm_and_tool_z_m{99.0};
+  int auto_arch_replans{0};
+  int linear_time_scales{0};
 };
 
 struct PlannedTrajectory
@@ -105,6 +121,8 @@ public:
   void set_limits(const PlannerLimits & limits) { limits_ = limits; }
   const PlannerLimits & limits() const { return limits_; }
 
+  static Eigen::Vector3d default_tcp_offset_for_profile(const std::string & profile);
+
   bool compute_fk(
     const std::array<double, 6> & q,
     Eigen::Vector3d & pos_out,
@@ -113,6 +131,11 @@ public:
   bool compute_jacobian(
     const std::array<double, 6> & q,
     Eigen::Matrix<double, 6, 6> & jac_out) const;
+
+  bool compute_link_clearance(
+    const std::array<double, 6> & q,
+    double & min_clearance_z_out,
+    Eigen::Vector3d & tool_tip_out) const;
 
   bool plan_trajectory(
     const std::vector<TaughtWaypoint> & waypoints,
@@ -150,6 +173,20 @@ public:
     std::string & error_out);
 
 private:
+  bool plan_trajectory_once(
+    const std::vector<TaughtWaypoint> & wps,
+    double dt_s,
+    double scale,
+    PlannedTrajectory & traj_out,
+    std::string & error_out) const;
+
+  bool build_safe_arch_waypoint(
+    const TaughtWaypoint & wp_a,
+    const TaughtWaypoint & wp_b,
+    double z_goal_m,
+    bool stop_at_arch,
+    TaughtWaypoint & wp_arch_out) const;
+
   PlannerLimits limits_;
   bool initialized_{false};
   KDL::Chain chain_;

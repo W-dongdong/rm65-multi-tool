@@ -12,6 +12,7 @@
 #include <ament_index_cpp/get_package_share_directory.hpp>
 
 #include "geometry_msgs/msg/pose.hpp"
+#include "rcl_interfaces/msg/set_parameters_result.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rm_ros_interfaces/msg/jointpos.hpp"
 #include "rm_task_orchestrator/scurve_trajectory_planner.hpp"
@@ -46,6 +47,13 @@ public:
     this->declare_parameter<double>("max_linear_acc_m_s2", 0.25);
     this->declare_parameter<double>("max_linear_jerk_m_s3", 1.5);
 
+    this->declare_parameter<std::string>("tool_profile", "none");
+    this->declare_parameter<std::vector<double>>("tcp_offset_xyz", {0.0, 0.0, 0.0});
+    this->declare_parameter<bool>("enable_safety_height_guard", true);
+    this->declare_parameter<bool>("enable_auto_arch_replan", true);
+    this->declare_parameter<double>("min_safe_z_m", 0.02);
+    this->declare_parameter<double>("safe_arch_z_m", 0.24);
+
     output_root_dir_ = expand_user_path(this->get_parameter("output_root_dir").as_string());
     control_rate_hz_ = std::max(10.0, this->get_parameter("control_rate_hz").as_double());
     canfd_follow_ = this->get_parameter("canfd_follow").as_bool();
@@ -62,6 +70,20 @@ public:
     limits.max_linear_vel_m_s = this->get_parameter("max_linear_vel_m_s").as_double();
     limits.max_linear_acc_m_s2 = this->get_parameter("max_linear_acc_m_s2").as_double();
     limits.max_linear_jerk_m_s3 = this->get_parameter("max_linear_jerk_m_s3").as_double();
+
+    limits.tool_profile = this->get_parameter("tool_profile").as_string();
+    auto tcp_vec = this->get_parameter("tcp_offset_xyz").as_double_array();
+    if (tcp_vec.size() == 3 &&
+        (std::abs(tcp_vec[0]) > 1e-6 || std::abs(tcp_vec[1]) > 1e-6 || std::abs(tcp_vec[2]) > 1e-6))
+    {
+      limits.tcp_offset_xyz = Eigen::Vector3d(tcp_vec[0], tcp_vec[1], tcp_vec[2]);
+    } else {
+      limits.tcp_offset_xyz = SCurveTrajectoryPlanner::default_tcp_offset_for_profile(limits.tool_profile);
+    }
+    limits.enable_safety_height_guard = this->get_parameter("enable_safety_height_guard").as_bool();
+    limits.enable_auto_arch_replan = this->get_parameter("enable_auto_arch_replan").as_bool();
+    limits.min_safe_z_m = this->get_parameter("min_safe_z_m").as_double();
+    limits.safe_arch_z_m = this->get_parameter("safe_arch_z_m").as_double();
     planner_.set_limits(limits);
 
     std::string urdf_path = this->get_parameter("urdf_path").as_string();
@@ -76,6 +98,41 @@ public:
       RCLCPP_FATAL(this->get_logger(), "Planner init failed: %s", err.c_str());
       throw std::runtime_error(err);
     }
+
+    // Dynamic parameter callback for future safety-height / tool-length tuning UI
+    param_cb_handle_ = this->add_on_set_parameters_callback(
+      [this](const std::vector<rclcpp::Parameter> & params) {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        PlannerLimits lim = planner_.limits();
+        for (const auto & p : params) {
+          if (p.get_name() == "min_safe_z_m") {
+            lim.min_safe_z_m = p.as_double();
+          } else if (p.get_name() == "safe_arch_z_m") {
+            lim.safe_arch_z_m = p.as_double();
+          } else if (p.get_name() == "enable_safety_height_guard") {
+            lim.enable_safety_height_guard = p.as_bool();
+          } else if (p.get_name() == "enable_auto_arch_replan") {
+            lim.enable_auto_arch_replan = p.as_bool();
+          } else if (p.get_name() == "tool_profile") {
+            lim.tool_profile = p.as_string();
+            lim.tcp_offset_xyz =
+              SCurveTrajectoryPlanner::default_tcp_offset_for_profile(lim.tool_profile);
+          } else if (p.get_name() == "tcp_offset_xyz") {
+            const auto tv = p.as_double_array();
+            if (tv.size() != 3) {
+              rcl_interfaces::msg::SetParametersResult r;
+              r.successful = false;
+              r.reason = "tcp_offset_xyz must have 3 elements";
+              return r;
+            }
+            lim.tcp_offset_xyz = Eigen::Vector3d(tv[0], tv[1], tv[2]);
+          }
+        }
+        planner_.set_limits(lim);
+        rcl_interfaces::msg::SetParametersResult res;
+        res.successful = true;
+        return res;
+      });
 
     sub_joint_states_ = this->create_subscription<sensor_msgs::msg::JointState>(
       "/joint_states", 50,
@@ -142,9 +199,11 @@ public:
 
     RCLCPP_INFO(
       this->get_logger(),
-      "trajectory_recorder_replayer_node ready (root=%s, rate=%.1fHz)",
+      "trajectory_recorder_replayer_node ready (root=%s, rate=%.1fHz, tool=%s, min_safe_z=%.3fm)",
       output_root_dir_.c_str(),
-      control_rate_hz_);
+      control_rate_hz_,
+      limits.tool_profile.c_str(),
+      limits.min_safe_z_m);
   }
 
 private:
@@ -248,16 +307,18 @@ private:
       recording_active_ = false;
       res->success = true;
       res->trajectory_dir = dir_path;
-      res->waypoint_count = static_cast<int32_t>(rec_waypoints_.size());
+      res->waypoint_count = static_cast<int32_t>(planned.waypoints.size());
       res->message = "Saved S-curve trajectory (" +
                      std::to_string(planned.metrics.num_samples) + " samples)";
       RCLCPP_INFO(
         this->get_logger(),
-        "Trajectory SAVED: dir=%s, waypoints=%d, samples=%d, duration=%.2fs",
+        "Trajectory SAVED: dir=%s, waypoints=%d, samples=%d, duration=%.2fs, min_z=%.3fm, auto_arch=%d",
         dir_path.c_str(),
         res->waypoint_count,
         planned.metrics.num_samples,
-        planned.metrics.duration_sec);
+        planned.metrics.duration_sec,
+        planned.metrics.min_arm_and_tool_z_m,
+        planned.metrics.auto_arch_replans);
       return;
     }
 
@@ -304,7 +365,6 @@ private:
       const double speed_scale = req->speed_scale > 0.0 ? std::clamp(req->speed_scale, 0.05, 1.0) : 1.0;
       std::vector<std::array<double, 6>> queue;
 
-      // Safe S-curve lead-in if robot is not already at trajectory start
       double max_start_diff = 0.0;
       for (std::size_t j = 0; j < 6; ++j) {
         max_start_diff = std::max(max_start_diff, std::abs(q_actual_[j] - loaded.samples[0].q[j]));
@@ -399,6 +459,7 @@ private:
   std::vector<std::array<double, 6>> replay_samples_;
   std::size_t replay_idx_{0};
 
+  rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr param_cb_handle_;
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr sub_joint_states_;
   rclcpp::Subscription<geometry_msgs::msg::Pose>::SharedPtr sub_arm_pose_;
   rclcpp::Publisher<rm_ros_interfaces::msg::Jointpos>::SharedPtr pub_movej_;

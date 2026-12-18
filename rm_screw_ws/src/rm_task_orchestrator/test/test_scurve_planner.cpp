@@ -119,7 +119,6 @@ TEST(SCurvePlannerTest, MultiCheckpointSmoothFlyThrough)
   PlannedTrajectory traj;
   ASSERT_TRUE(planner.plan_trajectory({w0, w1, w2, w3}, 0.02, 1.0, traj, err)) << err;
 
-  // Verify non-zero smooth velocity when passing cp1 (joint 0 moves monotonically 0 -> 0.3 -> 0.6 -> 0.9)
   double cp1_pass_vel_j0 = 0.0;
   for (const auto & s : traj.samples) {
     if (s.segment_idx == 0 && std::abs(s.q[0] - w1.q[0]) < 0.01) {
@@ -158,7 +157,6 @@ TEST(SCurvePlannerTest, VerticalLinearSCurveDown)
   Eigen::Quaterniond quat_top;
   ASSERT_TRUE(planner.compute_fk(q_top, p_top, quat_top));
 
-  // Solve a nearby IK target 5cm lower in Z
   std::array<double, 6> q_bot = q_top;
   const Eigen::Vector3d p_bot_target = p_top + Eigen::Vector3d(0.0, 0.0, -0.05);
   for (int it = 0; it < 20; ++it) {
@@ -254,6 +252,121 @@ TEST(SCurvePlannerTest, Grid12HolesAndFlatFolderRoundTrip)
   for (std::size_t j = 0; j < 6; ++j) {
     EXPECT_NEAR(loaded.samples.back().q[j], traj.samples.back().q[j], 1e-6);
   }
+}
+
+TEST(SCurvePlannerTest, ToolLengthSafetyHeightRejectsDippingEndpoint)
+{
+  PlannerLimits lim;
+  lim.tool_profile = "screwdriver";
+  lim.tcp_offset_xyz = SCurveTrajectoryPlanner::default_tcp_offset_for_profile("screwdriver");
+  lim.enable_safety_height_guard = true;
+  lim.min_safe_z_m = 0.05;
+
+  SCurveTrajectoryPlanner planner(lim);
+  std::string err;
+  ASSERT_TRUE(planner.load_urdf_file(get_rm65_urdf(), err)) << err;
+
+  // Flange sits ~0.23m (looks safe alone!), but 220mm screwdriver pointing down pushes tip to ~0.01m < 0.05m
+  const std::array<double, 6> q_ok{0.0, 0.20, 1.00, 0.0, 1.64, 0.0};
+  const std::array<double, 6> q_tip_dip{0.2, 0.62, 1.10, 0.0, 1.42, 0.0};
+  Eigen::Vector3d p_flange;
+  Eigen::Quaterniond q_flange;
+  ASSERT_TRUE(planner.compute_fk(q_tip_dip, p_flange, q_flange));
+  double cz = 0.0;
+  Eigen::Vector3d tip;
+  ASSERT_TRUE(planner.compute_link_clearance(q_tip_dip, cz, tip));
+  EXPECT_GT(p_flange.z(), 0.15);
+  EXPECT_LT(cz, lim.min_safe_z_m);
+
+  PlannedTrajectory traj;
+  EXPECT_FALSE(planner.plan_point_to_point(q_ok, q_tip_dip, 0.02, 1.0, traj, err));
+  EXPECT_NE(err.find("min_safe_z_m"), std::string::npos);
+}
+
+TEST(SCurvePlannerTest, AutoArchReplanSavesMidSegmentDip)
+{
+  PlannerLimits lim;
+  lim.tool_profile = "screwdriver";
+  lim.tcp_offset_xyz = SCurveTrajectoryPlanner::default_tcp_offset_for_profile("screwdriver");
+  lim.enable_safety_height_guard = true;
+  lim.enable_auto_arch_replan = true;
+  lim.min_safe_z_m = 0.05;
+  lim.safe_arch_z_m = 0.22;
+
+  SCurveTrajectoryPlanner planner(lim);
+  std::string err;
+  ASSERT_TRUE(planner.load_urdf_file(get_rm65_urdf(), err)) << err;
+
+  // Both endpoints keep the 220mm screwdriver tip safe (> 0.05m because J4 tilts wrist sideways),
+  // while midpoint J4 passes 0 and dips the tool tip to ~0.013m (< 0.05m)!
+  const std::array<double, 6> q_a{-1.4, 0.72, 0.98, -1.50, 1.45, 0.0};
+  const std::array<double, 6> q_b{ 1.4, 0.72, 0.98,  1.50, 1.45, 0.0};
+  double za = 0.0, zb = 0.0, zm = 0.0;
+  Eigen::Vector3d ta, tb, tm;
+  ASSERT_TRUE(planner.compute_link_clearance(q_a, za, ta));
+  ASSERT_TRUE(planner.compute_link_clearance(q_b, zb, tb));
+  std::array<double, 6> q_mid{};
+  for (std::size_t j = 0; j < 6; ++j) q_mid[j] = 0.5 * (q_a[j] + q_b[j]);
+  ASSERT_TRUE(planner.compute_link_clearance(q_mid, zm, tm));
+  ASSERT_GT(za, lim.min_safe_z_m);
+  ASSERT_GT(zb, lim.min_safe_z_m);
+  ASSERT_LT(zm, lim.min_safe_z_m);
+
+  PlannedTrajectory traj;
+  ASSERT_TRUE(planner.plan_point_to_point(q_a, q_b, 0.02, 1.0, traj, err)) << err;
+  EXPECT_GE(traj.metrics.auto_arch_replans, 1);
+  EXPECT_GE(traj.waypoints.size(), 3u);
+  EXPECT_GE(traj.metrics.min_arm_and_tool_z_m, lim.min_safe_z_m - 1e-6);
+}
+
+TEST(SCurvePlannerTest, LinearSCurveTimeScalingRespectsJointLimits)
+{
+  SCurveTrajectoryPlanner planner;
+  std::string err;
+  ASSERT_TRUE(planner.load_urdf_file(get_rm65_urdf(), err)) << err;
+
+  // 16cm diagonal move + 60 deg yaw rotation (previously failed with 2.72x joint acceleration!)
+  const std::array<double, 6> q_seed{0.0, 0.30, 1.20, 0.0, 1.64, 0.0};
+  auto solve_offset = [&](const Eigen::Vector3d & dpos, double yaw) {
+    Eigen::Vector3d p0;
+    Eigen::Quaterniond q0;
+    planner.compute_fk(q_seed, p0, q0);
+    Eigen::Quaterniond qt = Eigen::AngleAxisd(yaw, Eigen::Vector3d::UnitZ()) * q0;
+    std::array<double, 6> q = q_seed;
+    for (int it = 0; it < 60; ++it) {
+      Eigen::Vector3d pf;
+      Eigen::Quaterniond qf;
+      planner.compute_fk(q, pf, qf);
+      Eigen::Matrix<double, 6, 1> e6;
+      e6.head<3>() = (p0 + dpos) - pf;
+      Eigen::AngleAxisd aa(qt.toRotationMatrix() * qf.toRotationMatrix().transpose());
+      e6.tail<3>() = aa.angle() * aa.axis();
+      if (e6.norm() < 1e-6) break;
+      Eigen::Matrix<double, 6, 6> J;
+      planner.compute_jacobian(q, J);
+      Eigen::Matrix<double, 6, 1> dq = J.fullPivLu().solve(e6);
+      for (std::size_t j = 0; j < 6; ++j) q[j] += dq(static_cast<int>(j));
+    }
+    return q;
+  };
+
+  TaughtWaypoint w0;
+  w0.name = "p0"; w0.role = "start"; w0.motion_type = "joint_scurve"; w0.stop_at_point = true;
+  w0.q = solve_offset(Eigen::Vector3d(-0.05, -0.08, 0.05), 0.0);
+
+  TaughtWaypoint w1;
+  w1.name = "p1"; w1.role = "end"; w1.motion_type = "linear_scurve"; w1.stop_at_point = true;
+  w1.q = solve_offset(Eigen::Vector3d(0.05, 0.05, -0.03), 1.05);
+
+  PlannedTrajectory traj;
+  ASSERT_TRUE(planner.plan_trajectory({w0, w1}, 0.02, 1.0, traj, err)) << err;
+  const auto & lim = planner.limits();
+  for (std::size_t j = 0; j < 6; ++j) {
+    EXPECT_LE(traj.metrics.max_abs_vel[j], lim.max_joint_vel[j] + 1e-3);
+    EXPECT_LE(traj.metrics.max_abs_acc[j], lim.max_joint_acc[j] + 1e-2);
+  }
+  EXPECT_LT(traj.metrics.max_linear_lateral_err_mm, 0.5);
+  EXPECT_LT(traj.metrics.max_linear_rot_err_deg, 0.5);
 }
 
 }  // namespace

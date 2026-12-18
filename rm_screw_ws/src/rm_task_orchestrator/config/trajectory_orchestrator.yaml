@@ -10,3 +10,9 @@ trajectory_recorder_replayer_node:
     max_linear_vel_m_s: 0.06
     max_linear_acc_m_s2: 0.25
     max_linear_jerk_m_s3: 1.5
+    tool_profile: "none"
+    tcp_offset_xyz: [0.0, 0.0, 0.0]
+    enable_safety_height_guard: true
+    enable_auto_arch_replan: true
+    min_safe_z_m: 0.02
+    safe_arch_z_m: 0.24

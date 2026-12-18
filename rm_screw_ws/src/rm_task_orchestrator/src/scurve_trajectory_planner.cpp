@@ -8,9 +8,12 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <map>
 #include <memory>
+#include <set>
 #include <sstream>
 
+#include <Eigen/SVD>
 #include <kdl/frames.hpp>
 #include <kdl/jacobian.hpp>
 #include <kdl/jntarray.hpp>
@@ -135,6 +138,23 @@ std::string build_flat_trajectory_dir(
   return base.string();
 }
 
+Eigen::Vector3d SCurveTrajectoryPlanner::default_tcp_offset_for_profile(const std::string & profile)
+{
+  if (profile == "empty_quicklink") {
+    return Eigen::Vector3d(0.0, 0.0, 0.055);
+  }
+  if (profile == "suction_evs01") {
+    return Eigen::Vector3d(0.0, 0.0, 0.145);
+  }
+  if (profile == "gripper_90d") {
+    return Eigen::Vector3d(0.0, 0.0, 0.175);
+  }
+  if (profile == "screwdriver") {
+    return Eigen::Vector3d(0.0, 0.0, 0.220);
+  }
+  return Eigen::Vector3d::Zero();
+}
+
 SCurveTrajectoryPlanner::SCurveTrajectoryPlanner(const PlannerLimits & limits)
 : limits_(limits)
 {
@@ -231,6 +251,128 @@ bool SCurveTrajectoryPlanner::compute_jacobian(
   return true;
 }
 
+bool SCurveTrajectoryPlanner::compute_link_clearance(
+  const std::array<double, 6> & q,
+  double & min_clearance_z_out,
+  Eigen::Vector3d & tool_tip_out) const
+{
+  if (!initialized_ || !fk_solver_) {
+    return false;
+  }
+  KDL::JntArray q_kdl(6);
+  for (int i = 0; i < 6; ++i) {
+    q_kdl(i) = q[static_cast<std::size_t>(i)];
+  }
+
+  double min_z = 1e9;
+  KDL::Frame frame_tip;
+  const unsigned int n_seg = chain_.getNrOfSegments();
+  // Segments 3..n_seg correspond to elbow (Link3), forearm/wrist (Link4/5), and flange (Link6).
+  const unsigned int start_seg = (n_seg >= 3) ? 3u : 1u;
+  for (unsigned int s = start_seg; s <= n_seg; ++s) {
+    KDL::Frame seg_frame;
+    if (fk_solver_->JntToCart(q_kdl, seg_frame, static_cast<int>(s)) < 0) {
+      return false;
+    }
+    min_z = std::min(min_z, seg_frame.p.z());
+    if (s == n_seg) {
+      frame_tip = seg_frame;
+    }
+  }
+
+  Eigen::Matrix3d R_tip;
+  for (int r = 0; r < 3; ++r) {
+    for (int c = 0; c < 3; ++c) {
+      R_tip(r, c) = frame_tip.M(r, c);
+    }
+  }
+  const Eigen::Vector3d p_flange(frame_tip.p.x(), frame_tip.p.y(), frame_tip.p.z());
+  tool_tip_out = p_flange + R_tip * limits_.tcp_offset_xyz;
+  min_z = std::min(min_z, tool_tip_out.z());
+  min_clearance_z_out = min_z;
+  return true;
+}
+
+bool SCurveTrajectoryPlanner::build_safe_arch_waypoint(
+  const TaughtWaypoint & wp_a,
+  const TaughtWaypoint & wp_b,
+  double z_goal_m,
+  bool stop_at_arch,
+  TaughtWaypoint & wp_arch_out) const
+{
+  std::array<double, 6> q_arch{};
+  for (std::size_t j = 0; j < 6; ++j) {
+    q_arch[j] = 0.5 * (wp_a.q[j] + wp_b.q[j]);
+  }
+
+  // First attempt DLS Cartesian lift around midpoint XY toward z_goal_m
+  const Eigen::Vector3d xy_mid = 0.5 * (wp_a.pos + wp_b.pos);
+  for (int it = 0; it < 35; ++it) {
+    double min_z = 0.0;
+    Eigen::Vector3d tip;
+    if (!compute_link_clearance(q_arch, min_z, tip)) {
+      break;
+    }
+    if (min_z >= z_goal_m) {
+      break;
+    }
+    Eigen::Vector3d p_flange;
+    Eigen::Quaterniond q_flange;
+    compute_fk(q_arch, p_flange, q_flange);
+    Eigen::Matrix<double, 6, 1> err6 = Eigen::Matrix<double, 6, 1>::Zero();
+    err6(0) = 0.35 * (xy_mid.x() - p_flange.x());
+    err6(1) = 0.35 * (xy_mid.y() - p_flange.y());
+    err6(2) = (z_goal_m - min_z) + 0.02;
+    Eigen::Matrix<double, 6, 6> J;
+    if (!compute_jacobian(q_arch, J)) {
+      break;
+    }
+    const double lam = 0.06;
+    const Eigen::Matrix<double, 6, 6> JJt =
+      J * J.transpose() + (lam * lam) * Eigen::Matrix<double, 6, 6>::Identity();
+    Eigen::Matrix<double, 6, 1> dq = J.transpose() * JJt.ldlt().solve(err6);
+    const double nm = dq.lpNorm<Eigen::Infinity>();
+    if (nm > 0.12) {
+      dq *= (0.12 / nm);
+    }
+    for (std::size_t j = 0; j < 6; ++j) {
+      q_arch[j] = std::clamp(
+        q_arch[j] + dq(static_cast<int>(j)),
+        urdf_lower_[j] + limits_.joint_limit_margin_rad + 0.005,
+        urdf_upper_[j] - limits_.joint_limit_margin_rad - 0.005);
+    }
+  }
+
+  // Deterministic shoulder/elbow lift fallback if DLS stopped below z_goal_m (e.g., near wrist flip)
+  for (int step = 0; step < 30; ++step) {
+    double min_z = 0.0;
+    Eigen::Vector3d tip;
+    if (!compute_link_clearance(q_arch, min_z, tip) || min_z >= z_goal_m) {
+      break;
+    }
+    q_arch[1] = q_arch[1] * 0.86;  // Pull shoulder pitch toward upright (0.0 rad)
+    q_arch[2] = q_arch[2] + 0.12 * (0.90 - q_arch[2]);
+    if (std::abs(q_arch[4]) > 1.8) {
+      q_arch[4] = q_arch[4] + 0.10 * (1.2 - q_arch[4]);
+    }
+    for (std::size_t j = 0; j < 6; ++j) {
+      q_arch[j] = std::clamp(
+        q_arch[j],
+        urdf_lower_[j] + limits_.joint_limit_margin_rad + 0.005,
+        urdf_upper_[j] - limits_.joint_limit_margin_rad - 0.005);
+    }
+  }
+
+  wp_arch_out = TaughtWaypoint{};
+  wp_arch_out.name = wp_a.name + "_auto_arch";
+  wp_arch_out.role = "checkpoint";
+  wp_arch_out.motion_type = "joint_scurve";
+  wp_arch_out.stop_at_point = stop_at_arch;
+  wp_arch_out.q = q_arch;
+  compute_fk(q_arch, wp_arch_out.pos, wp_arch_out.quat);
+  return true;
+}
+
 bool SCurveTrajectoryPlanner::plan_point_to_point(
   const std::array<double, 6> & q_start,
   const std::array<double, 6> & q_end,
@@ -262,27 +404,13 @@ bool SCurveTrajectoryPlanner::plan_point_to_point(
   return plan_trajectory({w0, w1}, dt_s, speed_scale, traj_out, error_out);
 }
 
-bool SCurveTrajectoryPlanner::plan_trajectory(
-  const std::vector<TaughtWaypoint> & waypoints,
+bool SCurveTrajectoryPlanner::plan_trajectory_once(
+  const std::vector<TaughtWaypoint> & wps,
   double dt_s,
-  double speed_scale,
+  double scale,
   PlannedTrajectory & traj_out,
   std::string & error_out) const
 {
-  if (!initialized_) {
-    error_out = "Planner URDF not loaded";
-    return false;
-  }
-  if (waypoints.size() < 2) {
-    error_out = "Need at least 2 waypoints (start and end)";
-    return false;
-  }
-  if (dt_s <= 0.0) {
-    error_out = "dt_s must be positive";
-    return false;
-  }
-  const double scale = std::clamp(speed_scale, 0.05, 1.0);
-
   std::array<double, 6> v_max{};
   std::array<double, 6> a_max{};
   std::array<double, 6> j_max{};
@@ -292,21 +420,6 @@ bool SCurveTrajectoryPlanner::plan_trajectory(
     j_max[j] = limits_.max_joint_jerk[j] * scale;
   }
 
-  std::vector<TaughtWaypoint> wps = waypoints;
-  for (std::size_t k = 0; k < wps.size(); ++k) {
-    for (std::size_t j = 0; j < 6; ++j) {
-      if (wps[k].q[j] < urdf_lower_[j] + limits_.joint_limit_margin_rad ||
-          wps[k].q[j] > urdf_upper_[j] - limits_.joint_limit_margin_rad)
-      {
-        error_out = "Waypoint " + std::to_string(k) + " joint " + std::to_string(j + 1) +
-                    " violates URDF joint limit margin";
-        return false;
-      }
-    }
-    compute_fk(wps[k].q, wps[k].pos, wps[k].quat);
-  }
-
-  // Compute smooth non-zero via velocities for joint_scurve intermediate checkpoints
   const std::size_t n_wp = wps.size();
   std::vector<std::array<double, 6>> via_vel(n_wp, std::array<double, 6>{});
   for (std::size_t k = 1; k + 1 < n_wp; ++k) {
@@ -340,7 +453,6 @@ bool SCurveTrajectoryPlanner::plan_trajectory(
   traj_out.waypoints = wps;
   traj_out.metrics.all_axes_time_synced = true;
 
-  // Emit t = 0 sample
   TrajectorySample s0;
   s0.step = 0;
   s0.t_s = 0.0;
@@ -367,98 +479,169 @@ bool SCurveTrajectoryPlanner::plan_trajectory(
       const double dist = (wp_b.pos - wp_a.pos).norm();
       const double rot_angle =
         std::abs(Eigen::AngleAxisd(wp_b.quat * wp_a.quat.inverse()).angle());
-      const double path_len = (dist > 1e-6) ? dist : std::max(rot_angle * 0.2, 1e-4);
+      const double path_len = std::max(
+        {dist, rot_angle * limits_.linear_rot_equiv_radius_m, 1e-4});
 
-      ruckig::InputParameter<1> inp1;
-      inp1.synchronization = ruckig::Synchronization::Time;
-      inp1.current_position = {0.0};
-      inp1.current_velocity = {0.0};
-      inp1.current_acceleration = {0.0};
-      inp1.target_position = {path_len};
-      inp1.target_velocity = {0.0};
-      inp1.target_acceleration = {0.0};
-      inp1.max_velocity = {limits_.max_linear_vel_m_s * scale};
-      inp1.max_acceleration = {limits_.max_linear_acc_m_s2 * scale};
-      inp1.max_jerk = {limits_.max_linear_jerk_m_s3 * scale};
+      double lin_v = limits_.max_linear_vel_m_s * scale;
+      double lin_a = limits_.max_linear_acc_m_s2 * scale;
+      double lin_j = limits_.max_linear_jerk_m_s3 * scale;
 
-      ruckig::Trajectory<1> traj1;
-      const auto rres = otg1.calculate(inp1, traj1);
-      if (rres != ruckig::Result::Working && rres != ruckig::Result::Finished) {
-        error_out = "Ruckig<1> linear S-curve failed on segment " + std::to_string(seg);
+      std::vector<TrajectorySample> best_seg_samples;
+      double best_seg_dur = 0.0;
+      double seg_lat_err_mm = 0.0;
+      double seg_rot_err_deg = 0.0;
+      bool seg_ok = false;
+
+      for (int scale_pass = 0; scale_pass < 6; ++scale_pass) {
+        ruckig::InputParameter<1> inp1;
+        inp1.synchronization = ruckig::Synchronization::Time;
+        inp1.current_position = {0.0};
+        inp1.current_velocity = {0.0};
+        inp1.current_acceleration = {0.0};
+        inp1.target_position = {path_len};
+        inp1.target_velocity = {0.0};
+        inp1.target_acceleration = {0.0};
+        inp1.max_velocity = {lin_v};
+        inp1.max_acceleration = {lin_a};
+        inp1.max_jerk = {lin_j};
+
+        ruckig::Trajectory<1> traj1;
+        const auto rres = otg1.calculate(inp1, traj1);
+        if (rres != ruckig::Result::Working && rres != ruckig::Result::Finished) {
+          error_out = "Ruckig<1> linear S-curve failed on segment " + std::to_string(seg);
+          return false;
+        }
+
+        const double seg_dur = traj1.get_duration();
+        const int n_steps = std::max(1, static_cast<int>(std::ceil(seg_dur / dt_s - 1e-9)));
+        std::array<double, 6> q_iter = traj_out.samples.back().q;
+        TrajectorySample prev_local = traj_out.samples.back();
+
+        best_seg_samples.clear();
+        best_seg_samples.reserve(static_cast<std::size_t>(n_steps));
+        seg_lat_err_mm = 0.0;
+        seg_rot_err_deg = 0.0;
+        double max_rv = 0.0;
+        double max_ra = 0.0;
+
+        for (int st = 1; st <= n_steps; ++st) {
+          const double tau = std::min(static_cast<double>(st) * dt_s, seg_dur);
+          std::array<double, 1> s_pos{};
+          std::array<double, 1> s_vel{};
+          std::array<double, 1> s_acc{};
+          traj1.at_time(tau, s_pos, s_vel, s_acc);
+
+          const double alpha = std::clamp(s_pos[0] / path_len, 0.0, 1.0);
+          const Eigen::Vector3d p_des = (1.0 - alpha) * wp_a.pos + alpha * wp_b.pos;
+          const Eigen::Quaterniond quat_des = wp_a.quat.slerp(alpha, wp_b.quat).normalized();
+
+          // Damped Least Squares IK polish (singularity-robust)
+          for (int it = 0; it < 8; ++it) {
+            Eigen::Vector3d p_fk;
+            Eigen::Quaterniond q_fk;
+            compute_fk(q_iter, p_fk, q_fk);
+            const Eigen::Vector3d dp = p_des - p_fk;
+            const Eigen::Matrix3d dR = quat_des.toRotationMatrix() * q_fk.toRotationMatrix().transpose();
+            const Eigen::AngleAxisd aa(dR);
+            Eigen::Matrix<double, 6, 1> err6;
+            err6.head<3>() = dp;
+            err6.tail<3>() = aa.angle() * aa.axis();
+            if (err6.norm() < 1e-7) {
+              break;
+            }
+            Eigen::Matrix<double, 6, 6> J;
+            compute_jacobian(q_iter, J);
+            Eigen::JacobiSVD<Eigen::Matrix<double, 6, 6>> svd(J);
+            const double sigma_min = svd.singularValues()(5);
+            const double lam = (sigma_min < 0.03)
+                                 ? (0.025 * (1.0 - sigma_min / 0.03) + 0.002)
+                                 : 0.002;
+            const Eigen::Matrix<double, 6, 6> JJt =
+              J * J.transpose() + (lam * lam) * Eigen::Matrix<double, 6, 6>::Identity();
+            Eigen::Matrix<double, 6, 1> dq = J.transpose() * JJt.ldlt().solve(err6);
+            const double step_inf = dq.lpNorm<Eigen::Infinity>();
+            if (step_inf > 0.12) {
+              dq *= (0.12 / step_inf);
+            }
+            for (std::size_t j = 0; j < 6; ++j) {
+              q_iter[j] = std::clamp(
+                q_iter[j] + dq(static_cast<int>(j)),
+                urdf_lower_[j] + limits_.joint_limit_margin_rad,
+                urdf_upper_[j] - limits_.joint_limit_margin_rad);
+            }
+          }
+
+          Eigen::Vector3d p_real;
+          Eigen::Quaterniond q_real;
+          compute_fk(q_iter, p_real, q_real);
+          const double lat_mm = point_to_segment_distance(p_real, wp_a.pos, wp_b.pos) * 1000.0;
+          const double rot_err_deg =
+            std::abs(Eigen::AngleAxisd(q_real.toRotationMatrix() * quat_des.toRotationMatrix().transpose()).angle()) *
+            180.0 / M_PI;
+          seg_lat_err_mm = std::max(seg_lat_err_mm, lat_mm);
+          seg_rot_err_deg = std::max(seg_rot_err_deg, rot_err_deg);
+
+          TrajectorySample samp;
+          samp.t_s = t_cursor + tau;
+          samp.q = q_iter;
+          samp.pos = p_real;
+          samp.segment_idx = static_cast<int>(seg);
+          samp.motion_type = "linear_scurve";
+          for (std::size_t j = 0; j < 6; ++j) {
+            samp.qd[j] = (samp.q[j] - prev_local.q[j]) / dt_s;
+            samp.qdd[j] = (samp.qd[j] - prev_local.qd[j]) / dt_s;
+            samp.jerk[j] = (samp.qdd[j] - prev_local.qdd[j]) / dt_s;
+          }
+          if (st == n_steps) {
+            samp.qd.fill(0.0);
+            samp.qdd.fill(0.0);
+          }
+          for (std::size_t j = 0; j < 6; ++j) {
+            max_rv = std::max(max_rv, std::abs(samp.qd[j]) / v_max[j]);
+            max_ra = std::max(max_ra, std::abs(samp.qdd[j]) / a_max[j]);
+          }
+          prev_local = samp;
+          best_seg_samples.push_back(std::move(samp));
+        }
+
+        best_seg_dur = seg_dur;
+        if (max_rv <= 1.001 && max_ra <= 1.001) {
+          seg_ok = true;
+          break;
+        }
+
+        // Time-scale down linear velocity/acc/jerk to stay within joint vel & acc limits
+        const double slow_factor = std::clamp(std::max(max_rv, std::sqrt(max_ra)) * 1.06, 1.05, 8.0);
+        lin_v = std::max(lin_v / slow_factor, 1e-4);
+        lin_a = std::max(lin_a / (slow_factor * slow_factor), 1e-4);
+        lin_j = std::max(lin_j / (slow_factor * slow_factor * slow_factor), 1e-4);
+        ++traj_out.metrics.linear_time_scales;
+      }
+
+      if (!seg_ok) {
+        error_out = "linear_scurve segment " + std::to_string(seg) +
+                    " could not satisfy joint velocity/acceleration limits even after adaptive time-scaling";
+        return false;
+      }
+      if (seg_lat_err_mm > limits_.linear_max_pos_err_mm ||
+          seg_rot_err_deg > limits_.linear_max_rot_err_deg)
+      {
+        error_out = "linear_scurve segment " + std::to_string(seg) +
+                    " exceeded Cartesian tolerance (lat_mm=" + std::to_string(seg_lat_err_mm) +
+                    ", rot_deg=" + std::to_string(seg_rot_err_deg) + ")";
         return false;
       }
 
-      const double seg_dur = traj1.get_duration();
-      const int n_steps = std::max(1, static_cast<int>(std::ceil(seg_dur / dt_s - 1e-9)));
-      std::array<double, 6> q_iter = traj_out.samples.back().q;
+      traj_out.metrics.max_linear_lateral_err_mm =
+        std::max(traj_out.metrics.max_linear_lateral_err_mm, seg_lat_err_mm);
+      traj_out.metrics.max_linear_rot_err_deg =
+        std::max(traj_out.metrics.max_linear_rot_err_deg, seg_rot_err_deg);
 
-      for (int st = 1; st <= n_steps; ++st) {
-        const double tau = std::min(static_cast<double>(st) * dt_s, seg_dur);
-        std::array<double, 1> s_pos{};
-        std::array<double, 1> s_vel{};
-        std::array<double, 1> s_acc{};
-        traj1.at_time(tau, s_pos, s_vel, s_acc);
-
-        const double alpha = std::clamp(s_pos[0] / path_len, 0.0, 1.0);
-        const Eigen::Vector3d p_des = (1.0 - alpha) * wp_a.pos + alpha * wp_b.pos;
-        const Eigen::Quaterniond quat_des = wp_a.quat.slerp(alpha, wp_b.quat).normalized();
-
-        for (int it = 0; it < 4; ++it) {
-          Eigen::Vector3d p_fk;
-          Eigen::Quaterniond q_fk;
-          compute_fk(q_iter, p_fk, q_fk);
-          const Eigen::Vector3d dp = p_des - p_fk;
-          const Eigen::Matrix3d dR = quat_des.toRotationMatrix() * q_fk.toRotationMatrix().transpose();
-          const Eigen::AngleAxisd aa(dR);
-          Eigen::Matrix<double, 6, 1> err6;
-          err6.head<3>() = dp;
-          err6.tail<3>() = aa.angle() * aa.axis();
-          if (err6.norm() < 1e-7) {
-            break;
-          }
-          Eigen::Matrix<double, 6, 6> J;
-          compute_jacobian(q_iter, J);
-          const Eigen::Matrix<double, 6, 1> dq = J.fullPivLu().solve(err6);
-          for (std::size_t j = 0; j < 6; ++j) {
-            q_iter[j] = std::clamp(
-              q_iter[j] + dq(static_cast<int>(j)),
-              urdf_lower_[j] + limits_.joint_limit_margin_rad,
-              urdf_upper_[j] - limits_.joint_limit_margin_rad);
-          }
-        }
-
-        Eigen::Vector3d p_real;
-        Eigen::Quaterniond q_real;
-        compute_fk(q_iter, p_real, q_real);
-        const double lat_mm = point_to_segment_distance(p_real, wp_a.pos, wp_b.pos) * 1000.0;
-        const double rot_err_deg =
-          std::abs(Eigen::AngleAxisd(q_real.toRotationMatrix() * quat_des.toRotationMatrix().transpose()).angle()) *
-          180.0 / M_PI;
-        traj_out.metrics.max_linear_lateral_err_mm =
-          std::max(traj_out.metrics.max_linear_lateral_err_mm, lat_mm);
-        traj_out.metrics.max_linear_rot_err_deg =
-          std::max(traj_out.metrics.max_linear_rot_err_deg, rot_err_deg);
-
-        const auto & prev_samp = traj_out.samples.back();
-        TrajectorySample samp;
-        samp.step = ++step_counter;
-        samp.t_s = t_cursor + tau;
-        samp.q = q_iter;
-        samp.pos = p_real;
-        samp.segment_idx = static_cast<int>(seg);
-        samp.motion_type = "linear_scurve";
-        for (std::size_t j = 0; j < 6; ++j) {
-          samp.qd[j] = (samp.q[j] - prev_samp.q[j]) / dt_s;
-          samp.qdd[j] = (samp.qd[j] - prev_samp.qd[j]) / dt_s;
-          samp.jerk[j] = (samp.qdd[j] - prev_samp.qdd[j]) / dt_s;
-        }
-        if (st == n_steps) {
-          samp.qd.fill(0.0);
-          samp.qdd.fill(0.0);
-        }
-        traj_out.samples.push_back(samp);
+      for (auto & s : best_seg_samples) {
+        s.step = ++step_counter;
+        traj_out.samples.push_back(std::move(s));
       }
-      t_cursor += seg_dur;
+      t_cursor += best_seg_dur;
     } else {
       ruckig::InputParameter<6> inp6;
       inp6.synchronization = ruckig::Synchronization::Time;
@@ -558,6 +741,131 @@ bool SCurveTrajectoryPlanner::plan_trajectory(
       std::max(traj_out.metrics.max_checkpoint_err_rad, checkpoint_min_err[k]);
   }
   return true;
+}
+
+bool SCurveTrajectoryPlanner::plan_trajectory(
+  const std::vector<TaughtWaypoint> & waypoints,
+  double dt_s,
+  double speed_scale,
+  PlannedTrajectory & traj_out,
+  std::string & error_out) const
+{
+  if (!initialized_) {
+    error_out = "Planner URDF not loaded";
+    return false;
+  }
+  if (waypoints.size() < 2) {
+    error_out = "Need at least 2 waypoints (start and end)";
+    return false;
+  }
+  if (dt_s <= 0.0) {
+    error_out = "dt_s must be positive";
+    return false;
+  }
+  const double scale = std::clamp(speed_scale, 0.05, 1.0);
+
+  std::vector<TaughtWaypoint> wps = waypoints;
+  for (std::size_t k = 0; k < wps.size(); ++k) {
+    for (std::size_t j = 0; j < 6; ++j) {
+      if (wps[k].q[j] < urdf_lower_[j] + limits_.joint_limit_margin_rad ||
+          wps[k].q[j] > urdf_upper_[j] - limits_.joint_limit_margin_rad)
+      {
+        error_out = "Waypoint " + std::to_string(k) + " joint " + std::to_string(j + 1) +
+                    " violates URDF joint limit margin";
+        return false;
+      }
+    }
+    compute_fk(wps[k].q, wps[k].pos, wps[k].quat);
+
+    // Constraint A: reject any taught waypoint whose links or tool tip violate min_safe_z_m
+    if (limits_.enable_safety_height_guard) {
+      double wp_min_z = 0.0;
+      Eigen::Vector3d tip;
+      if (!compute_link_clearance(wps[k].q, wp_min_z, tip)) {
+        error_out = "Failed clearance FK on waypoint " + std::to_string(k);
+        return false;
+      }
+      if (wp_min_z < limits_.min_safe_z_m - 1e-4) {
+        std::ostringstream oss;
+        oss << std::fixed << std::setprecision(4)
+            << "Waypoint " << k << " ('" << wps[k].name << "') violates min_safe_z_m: clearance="
+            << wp_min_z << "m (tool=" << limits_.tool_profile
+            << ", tip_z=" << tip.z() << "m) < limit=" << limits_.min_safe_z_m << "m";
+        error_out = oss.str();
+        return false;
+      }
+    }
+  }
+
+  // Constraint B: plan and verify full-link + tool-tip clearance across all samples;
+  // automatically insert lifted arch checkpoints on dipping segments if enabled.
+  int total_auto_arch_replans = 0;
+  for (int round = 0; round < 4; ++round) {
+    if (!plan_trajectory_once(wps, dt_s, scale, traj_out, error_out)) {
+      return false;
+    }
+
+    double traj_min_clear_z = 99.0;
+    std::set<int> bad_segs;
+    for (const auto & s : traj_out.samples) {
+      double cz = 0.0;
+      Eigen::Vector3d tip;
+      if (!compute_link_clearance(s.q, cz, tip)) {
+        continue;
+      }
+      traj_min_clear_z = std::min(traj_min_clear_z, cz);
+      if (limits_.enable_safety_height_guard && cz < limits_.min_safe_z_m) {
+        bad_segs.insert(s.segment_idx);
+      }
+    }
+    traj_out.metrics.min_arm_and_tool_z_m = traj_min_clear_z;
+    traj_out.metrics.auto_arch_replans = total_auto_arch_replans;
+
+    if (bad_segs.empty()) {
+      return true;
+    }
+
+    if (!limits_.enable_auto_arch_replan) {
+      std::ostringstream oss;
+      oss << std::fixed << std::setprecision(4)
+          << "Mid-segment trajectory dips below min_safe_z_m (" << traj_min_clear_z
+          << "m < " << limits_.min_safe_z_m << "m, tool=" << limits_.tool_profile << ")";
+      error_out = oss.str();
+      return false;
+    }
+
+    if (round == 3) {
+      std::ostringstream oss;
+      oss << std::fixed << std::setprecision(4)
+          << "Unable to raise mid-segment above min_safe_z_m after 3 auto-arch rounds (min_z="
+          << traj_min_clear_z << "m < " << limits_.min_safe_z_m << "m)";
+      error_out = oss.str();
+      return false;
+    }
+
+    // Build augmented waypoint list inserting safe lifted arch points for dipping segments
+    std::vector<TaughtWaypoint> next_wps;
+    next_wps.reserve(wps.size() + bad_segs.size());
+    for (std::size_t seg = 0; seg + 1 < wps.size(); ++seg) {
+      next_wps.push_back(wps[seg]);
+      if (bad_segs.count(static_cast<int>(seg)) > 0) {
+        double za = 0.0, zb = 0.0;
+        Eigen::Vector3d ta, tb;
+        compute_link_clearance(wps[seg].q, za, ta);
+        compute_link_clearance(wps[seg + 1].q, zb, tb);
+        const double z_goal =
+          std::max(limits_.safe_arch_z_m, std::max(za, zb) + 0.06) + 0.04 * round;
+        TaughtWaypoint wp_arch;
+        build_safe_arch_waypoint(wps[seg], wps[seg + 1], z_goal, (round >= 1), wp_arch);
+        next_wps.push_back(std::move(wp_arch));
+        ++total_auto_arch_replans;
+      }
+    }
+    next_wps.push_back(wps.back());
+    wps = std::move(next_wps);
+  }
+
+  return false;
 }
 
 std::vector<GridHoleTarget> SCurveTrajectoryPlanner::generate_grid_holes(
@@ -665,7 +973,7 @@ bool SCurveTrajectoryPlanner::save_flat_trajectory_folder(
     out << YAML::BeginMap;
     out << YAML::Key << "session_name" << YAML::Value << session_name;
     out << YAML::Key << "trajectory_dir" << YAML::Value << dir_path;
-    out << YAML::Key << "planner" << YAML::Value << "ruckig_scurve_joint_space";
+    out << YAML::Key << "planner" << YAML::Value << "ruckig_scurve_safe";
     out << YAML::Key << "created_at_iso" << YAML::Value << format_iso_local_now();
     out << YAML::Key << "dt_s" << YAML::Value << traj.dt_s;
     out << YAML::Key << "waypoint_count" << YAML::Value << traj.waypoints.size();
@@ -675,6 +983,10 @@ bool SCurveTrajectoryPlanner::save_flat_trajectory_folder(
     out << YAML::Key << "final_pos_err_rad" << YAML::Value << traj.metrics.final_pos_err_rad;
     out << YAML::Key << "max_checkpoint_err_rad" << YAML::Value << traj.metrics.max_checkpoint_err_rad;
     out << YAML::Key << "max_linear_lateral_err_mm" << YAML::Value << traj.metrics.max_linear_lateral_err_mm;
+    out << YAML::Key << "max_linear_rot_err_deg" << YAML::Value << traj.metrics.max_linear_rot_err_deg;
+    out << YAML::Key << "min_arm_and_tool_z_m" << YAML::Value << traj.metrics.min_arm_and_tool_z_m;
+    out << YAML::Key << "auto_arch_replans" << YAML::Value << traj.metrics.auto_arch_replans;
+    out << YAML::Key << "linear_time_scales" << YAML::Value << traj.metrics.linear_time_scales;
     out << YAML::Key << "max_abs_vel" << YAML::Value << YAML::Flow
         << std::vector<double>(traj.metrics.max_abs_vel.begin(), traj.metrics.max_abs_vel.end());
     out << YAML::Key << "max_abs_acc" << YAML::Value << YAML::Flow
