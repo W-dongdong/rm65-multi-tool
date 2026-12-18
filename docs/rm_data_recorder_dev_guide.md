@@ -12,14 +12,14 @@
 
 - **独立订阅与统一时间戳**：分别订阅 `rm_driver` 12 路话题、`/tool_manager/state`、`/spacenav/twist`、`/spacenav/joy` 及双相机 `color`/`aligned_depth_to_color`/`camera_info`；每条回调入口立即记录 `recv_wall_ns`（系统挂钟 ns）和 `recv_mono_ns`（单调时钟 ns），自带 `header` 的话题同时保留 `header_stamp_ns`。
 - **按年/月/24小时制目录 + 惰性分类子文件夹**：
-  - 会话目录：`~/Desktop/robot_arm/recordings/YYYY/MM/YYYY-MM-DD_HH-MM-SS[_session_name]/`
-  - 仅对实际收到消息的话题创建对应子文件夹与 `data.csv`：
-    - `joint_states/`（`j1_rad..j6_rad`）、`joint_speed/`（`j1_deg_s..j6_deg_s`）、`end_effector_pose/`（`pos_x_m..qw`）
-    - `six_force_raw/`、`six_force_zero/`、`force_coordinate/`
-    - `joint_current/`、`joint_voltage/`、`joint_temperature/`、`joint_en_flag/`、`joint_error_code/`、`arm_status/`
-    - `tool_state/`、`spacemouse_twist/`、`spacemouse_joy/`
-    - `<cam_name>/rgb/*.jpg` + `rgb_timestamps.csv` + `rgb_camera_info.yaml`（默认 JPEG 质量 95）
-    - `<cam_name>/depth/*.png` + `depth_timestamps.csv` + `depth_camera_info.yaml`（仅 `include_depth=true` 时录制，16-bit 无损 PNG 压缩级别 1）
+  - 会话目录：`~/Desktop/robot_arm/recordings/YYYY-MM-DD_HH-MM-SS[_session_name]/`
+  - 仅对实际收到消息的话题扁平创建 `*_data.csv`（仅图像序列建子目录）：
+    - `joint_states_data.csv`、`joint_speed_data.csv`、`end_effector_pose_data.csv`
+    - `six_force_raw_data.csv`、`six_force_zero_data.csv`、`force_coordinate_data.csv`
+    - `joint_current_data.csv`、`joint_voltage_data.csv`、`joint_temperature_data.csv`、`joint_en_flag_data.csv`、`joint_error_code_data.csv`、`arm_status_data.csv`
+    - `tool_state_data.csv`、`spacemouse_twist_data.csv`、`spacemouse_joy_data.csv`
+    - `<cam_name>_rgb/*.jpg` + `<cam_name>_rgb_timestamps.csv` + `<cam_name>_rgb_camera_info.yaml`（默认 JPEG 质量 95）
+    - `<cam_name>_depth/*.png` + `<cam_name>_depth_timestamps.csv` + `<cam_name>_depth_camera_info.yaml`（仅 `include_depth=true` 时录制，16-bit 无损 PNG 压缩级别 1）
     - 根目录 `session_meta.yaml`：记录起止时间、工具重力补偿参数快照（不改写原始力数据）及各流实收/丢弃统计。
 - **验收测试**：`test_folder_recorder`（3/3 C++ GTest）与 `test_integration_folder_record.py`（200Hz × 12 路 300/300 零丢帧 + 2×30Hz 640×480 零丢帧 + 深度 16-bit 无损校验 + 静默 0 假数据）全部通过。
 

@@ -74,12 +74,12 @@ TEST(FolderSessionWriterTest, PathNaming24HourClockAndSanitize)
   const std::string p1 = build_session_dir_path(tmp.path().string(), "screw_01", tp);
   EXPECT_EQ(
     p1,
-    (tmp.path() / "2026" / "12" / "2026-12-18_14-35-10_screw_01").string());
+    (tmp.path() / "2026-12-18_14-35-10_screw_01").string());
 
   const std::string p2 = build_session_dir_path(tmp.path().string(), "", tp);
   EXPECT_EQ(
     p2,
-    (tmp.path() / "2026" / "12" / "2026-12-18_14-35-10").string());
+    (tmp.path() / "2026-12-18_14-35-10").string());
 }
 
 TEST(FolderSessionWriterTest, LazyFoldersCsvAndImagesRoundTrip)
@@ -144,26 +144,26 @@ TEST(FolderSessionWriterTest, LazyFoldersCsvAndImagesRoundTrip)
 
   const fs::path sdir(session_dir);
   EXPECT_TRUE(fs::is_regular_file(sdir / "session_meta.yaml"));
-  EXPECT_TRUE(fs::is_regular_file(sdir / "six_force_raw" / "data.csv"));
+  EXPECT_TRUE(fs::is_regular_file(sdir / "six_force_raw_data.csv"));
   // Unreceived topic must NOT have a phantom folder
-  EXPECT_FALSE(fs::exists(sdir / "spacemouse_twist"));
+  EXPECT_FALSE(fs::exists(sdir / "spacemouse_twist_data.csv"));
 
-  const auto sf_lines = read_lines(sdir / "six_force_raw" / "data.csv");
+  const auto sf_lines = read_lines(sdir / "six_force_raw_data.csv");
   ASSERT_EQ(sf_lines.size(), 6u);
   EXPECT_EQ(sf_lines[0], "seq,recv_wall_ns,recv_mono_ns,fx,fy,fz,mx,my,mz");
 
-  const auto rgb_ts_lines = read_lines(sdir / "cam_wrist" / "rgb_timestamps.csv");
+  const auto rgb_ts_lines = read_lines(sdir / "cam_wrist_rgb_timestamps.csv");
   ASSERT_EQ(rgb_ts_lines.size(), 2u);
-  const auto depth_ts_lines = read_lines(sdir / "cam_wrist" / "depth_timestamps.csv");
+  const auto depth_ts_lines = read_lines(sdir / "cam_wrist_depth_timestamps.csv");
   ASSERT_EQ(depth_ts_lines.size(), 2u);
 
-  const fs::path jpg_path = sdir / "cam_wrist" / "rgb" / "000001_1700000000100000000.jpg";
+  const fs::path jpg_path = sdir / "cam_wrist_rgb" / "000001_1700000000100000000.jpg";
   ASSERT_TRUE(fs::is_regular_file(jpg_path));
   cv::Mat decoded_rgb = cv::imread(jpg_path.string(), cv::IMREAD_COLOR);
   EXPECT_EQ(decoded_rgb.cols, 32);
   EXPECT_EQ(decoded_rgb.rows, 24);
 
-  const fs::path png_path = sdir / "cam_wrist" / "depth" / "000001_1700000000105000000.png";
+  const fs::path png_path = sdir / "cam_wrist_depth" / "000001_1700000000105000000.png";
   ASSERT_TRUE(fs::is_regular_file(png_path));
   cv::Mat decoded_depth = cv::imread(png_path.string(), cv::IMREAD_UNCHANGED);
   ASSERT_EQ(decoded_depth.type(), CV_16UC1);
@@ -175,8 +175,8 @@ TEST(FolderSessionWriterTest, LazyFoldersCsvAndImagesRoundTrip)
   EXPECT_EQ(meta_yaml["status"].as<std::string>(), "stopped");
   EXPECT_EQ(meta_yaml["storage_format"].as<std::string>(), "folder_csv_jpeg");
   EXPECT_EQ(meta_yaml["streams"]["six_force_raw"]["count"].as<uint64_t>(), 5u);
-  EXPECT_EQ(meta_yaml["streams"]["cam_wrist/rgb"]["count"].as<uint64_t>(), 1u);
-  EXPECT_EQ(meta_yaml["streams"]["cam_wrist/depth"]["count"].as<uint64_t>(), 1u);
+  EXPECT_EQ(meta_yaml["streams"]["cam_wrist_rgb"]["count"].as<uint64_t>(), 1u);
+  EXPECT_EQ(meta_yaml["streams"]["cam_wrist_depth"]["count"].as<uint64_t>(), 1u);
 }
 
 TEST(FolderSessionWriterTest, DepthDisabledRejectsDepthFrames)
@@ -198,7 +198,7 @@ TEST(FolderSessionWriterTest, DepthDisabledRejectsDepthFrames)
     16, 12, 32, "16UC1", depth_bytes));
 
   writer.stop_session();
-  EXPECT_FALSE(fs::exists(fs::path(session_dir) / "cam_wrist" / "depth"));
+  EXPECT_FALSE(fs::exists(fs::path(session_dir) / "cam_wrist_depth"));
 }
 
 }  // namespace

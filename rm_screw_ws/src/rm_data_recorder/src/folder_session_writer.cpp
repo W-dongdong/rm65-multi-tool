@@ -126,11 +126,7 @@ std::string build_session_dir_path(
   std::tm local_tm{};
   localtime_r(&tt, &local_tm);
 
-  char year_buf[8];
-  char month_buf[8];
   char stamp_buf[32];
-  std::strftime(year_buf, sizeof(year_buf), "%Y", &local_tm);
-  std::strftime(month_buf, sizeof(month_buf), "%m", &local_tm);
   std::strftime(stamp_buf, sizeof(stamp_buf), "%Y-%m-%d_%H-%M-%S", &local_tm);
 
   std::string folder_name(stamp_buf);
@@ -138,7 +134,7 @@ std::string build_session_dir_path(
     folder_name += "_" + clean_name;
   }
 
-  fs::path base_dir = fs::path(output_root) / year_buf / month_buf / folder_name;
+  fs::path base_dir = fs::path(output_root) / folder_name;
   if (!fs::exists(base_dir)) {
     return base_dir.string();
   }
@@ -148,7 +144,7 @@ std::string build_session_dir_path(
   for (int attempt = 0; attempt < 1000; ++attempt) {
     std::ostringstream oss;
     oss << folder_name << "_" << std::setw(3) << std::setfill('0') << ((ms + attempt) % 1000);
-    fs::path candidate = fs::path(output_root) / year_buf / month_buf / oss.str();
+    fs::path candidate = fs::path(output_root) / oss.str();
     if (!fs::exists(candidate)) {
       return candidate.string();
     }
@@ -343,7 +339,7 @@ bool FolderSessionWriter::enqueue_image(
   const std::string & encoding,
   std::vector<uint8_t> data)
 {
-  const std::string stream_key = cam_name + (is_depth ? "/depth" : "/rgb");
+  const std::string stream_key = cam_name + (is_depth ? "_depth" : "_rgb");
   std::lock_guard<std::mutex> lock(image_mutex_);
   if (!image_accepting_) {
     return false;
@@ -399,10 +395,8 @@ void FolderSessionWriter::save_camera_info_once(
   if (dir_str.empty()) {
     return;
   }
-  std::error_code ec;
-  fs::path cam_dir = fs::path(dir_str) / cam_name;
-  fs::create_directories(cam_dir, ec);
-  fs::path info_path = cam_dir / (is_depth ? "depth_camera_info.yaml" : "rgb_camera_info.yaml");
+  fs::path info_path =
+    fs::path(dir_str) / (cam_name + (is_depth ? "_depth_camera_info.yaml" : "_rgb_camera_info.yaml"));
   std::ofstream ofs(info_path, std::ios::out | std::ios::trunc);
   if (ofs.is_open()) {
     ofs << yaml_content;
@@ -501,10 +495,7 @@ void FolderSessionWriter::csv_worker_loop()
       for (const auto & task : batch) {
         auto it = open_files.find(task.stream_key);
         if (it == open_files.end()) {
-          fs::path stream_dir = fs::path(session_dir_) / task.stream_key;
-          std::error_code ec;
-          fs::create_directories(stream_dir, ec);
-          fs::path csv_path = stream_dir / "data.csv";
+          fs::path csv_path = fs::path(session_dir_) / (task.stream_key + "_data.csv");
 
           OpenCsvFile entry;
           entry.buffer.resize(kCsvStreamBufBytes);
@@ -582,12 +573,12 @@ void FolderSessionWriter::image_worker_loop()
       if (task.width == 0 || task.height == 0 || task.data.empty()) {
         continue;
       }
-      const std::string stream_key = task.cam_name + (task.is_depth ? "/depth" : "/rgb");
-      const std::string sub_folder = task.is_depth ? "depth" : "rgb";
-      const std::string ts_csv_name = task.is_depth ? "depth_timestamps.csv" : "rgb_timestamps.csv";
+      const std::string stream_key = task.cam_name + (task.is_depth ? "_depth" : "_rgb");
+      const std::string sub_folder = stream_key;
+      const std::string ts_csv_name = sub_folder + "_timestamps.csv";
 
-      fs::path cam_dir = fs::path(session_dir_) / task.cam_name;
-      fs::path img_dir = cam_dir / sub_folder;
+      fs::path session_root(session_dir_);
+      fs::path img_dir = session_root / sub_folder;
 
       auto it = ts_files.find(stream_key);
       if (it == ts_files.end()) {
@@ -597,7 +588,7 @@ void FolderSessionWriter::image_worker_loop()
         entry.buffer.resize(kCsvStreamBufBytes);
         entry.stream = std::make_unique<std::ofstream>();
         entry.stream->rdbuf()->pubsetbuf(entry.buffer.data(), static_cast<std::streamsize>(entry.buffer.size()));
-        entry.stream->open(cam_dir / ts_csv_name, std::ios::out | std::ios::app);
+        entry.stream->open(session_root / ts_csv_name, std::ios::out | std::ios::app);
         if (entry.stream->is_open()) {
           *(entry.stream) << "frame_idx,recv_wall_ns,recv_mono_ns,header_stamp_ns,filename\n";
         }

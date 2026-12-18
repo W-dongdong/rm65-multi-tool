@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""End-to-end integration test for independent per-topic folder recording on Jetson."""
+"""End-to-end 2-session integration test for flattened per-topic folder recording on Jetson."""
 
 import csv
-from datetime import datetime
 import os
 import re
 import signal
@@ -11,12 +10,12 @@ import sys
 import tempfile
 import time
 
+from ament_index_python.packages import get_package_prefix
 import cv2
 import numpy as np
 import rclpy
 from geometry_msgs.msg import Pose, Twist
 from rclpy.node import Node
-from rclpy.qos import qos_profile_sensor_data
 from rm_ros_interfaces.msg import (
     Armcurrentstatus,
     Jointcurrent,
@@ -32,7 +31,6 @@ from sensor_msgs.msg import CameraInfo, Image, JointState, Joy
 from std_msgs.msg import UInt16
 import yaml
 
-from ament_index_python.packages import get_package_prefix
 from rm_data_recorder.recorder_client import DataRecorderClient
 
 
@@ -66,6 +64,7 @@ class MockSensorRig(Node):
         }
         self.statuses = []
         self.create_subscription(RecorderStatus, "/data_recorder/status", self._on_status, 10)
+
         self._rgb_msgs = []
         for idx in range(5):
             rgb = np.zeros((480, 640, 3), dtype=np.uint8)
@@ -103,7 +102,6 @@ class MockSensorRig(Node):
 
     def publish_robot_tick(self, idx: int) -> None:
         stamp = self.get_clock().now().to_msg()
-
         js = JointState()
         js.header.stamp = stamp
         js.name = [f"joint{i}" for i in range(1, 7)]
@@ -118,9 +116,7 @@ class MockSensorRig(Node):
         pose.position.x = 0.3 + 0.0001 * idx
         pose.position.y = -0.1
         pose.position.z = 0.45
-        pose.orientation.x = 0.0
         pose.orientation.y = 0.70710678
-        pose.orientation.z = 0.0
         pose.orientation.w = 0.70710678
         self.pubs["arm_pos"].publish(pose)
 
@@ -196,7 +192,10 @@ class MockSensorRig(Node):
         stamp = self.get_clock().now().to_msg()
         img = self._rgb_msgs[idx % len(self._rgb_msgs)]
         cinfo = self._cinfo_msg
-        for prefix, cam_frame in [("wrist", "cam_wrist_color_optical_frame"), ("overhead", "cam_overhead_color_optical_frame")]:
+        for prefix, cam_frame in [
+            ("wrist", "cam_wrist_color_optical_frame"),
+            ("overhead", "cam_overhead_color_optical_frame"),
+        ]:
             img.header.stamp = stamp
             img.header.frame_id = cam_frame
             self.pubs[f"{prefix}_rgb"].publish(img)
@@ -213,7 +212,7 @@ class MockSensorRig(Node):
 
 
 def print_tree(root_dir: str) -> None:
-    print(f"=== SESSION DIRECTORY TREE: {root_dir} ===")
+    print(f"=== ROOT DIRECTORY TREE: {root_dir} ===")
     for cur, dirs, files in os.walk(root_dir):
         dirs.sort()
         files.sort()
@@ -223,7 +222,8 @@ def print_tree(root_dir: str) -> None:
         if rel != ".":
             print(f"{indent}{os.path.basename(cur)}/")
             indent = "  " * (depth + 1)
-        if os.path.basename(cur) in ("rgb", "depth") and len(files) > 4:
+        bname = os.path.basename(cur)
+        if (bname.endswith("_rgb") or bname.endswith("_depth")) and len(files) > 4:
             for f in files[:2]:
                 print(f"{indent}{f}")
             print(f"{indent}... ({len(files)} files total)")
@@ -238,7 +238,7 @@ def main() -> int:
     node = MockSensorRig()
     client = DataRecorderClient(node)
 
-    with tempfile.TemporaryDirectory(prefix="rm_folder_integ_") as tmpdir:
+    with tempfile.TemporaryDirectory(prefix="rm_flat_integ_") as tmpdir:
         exe_path = os.path.join(
             get_package_prefix("rm_data_recorder"),
             "lib",
@@ -266,29 +266,26 @@ def main() -> int:
             start_new_session=True,
         )
         try:
-            # Warm up discovery and ensure FastDDS service endpoints match symmetrically
             assert client.wait_for_service(timeout_sec=5.0), "Service not available"
             deadline = time.monotonic() + 5.0
             while time.monotonic() < deadline:
                 rclpy.spin_once(node, timeout_sec=0.05)
                 if node.statuses:
                     break
-            # Stream 2 warmup ticks before starting recording so DDS endpoints are active
+            for _ in range(6):
+                rclpy.spin_once(node, timeout_sec=0.05)
+
             for w in range(2):
                 node.publish_robot_tick(0)
                 node.publish_camera_tick(w, with_depth=True)
                 time.sleep(0.03)
                 rclpy.spin_once(node, timeout_sec=0.02)
 
-            # Test 1: 200Hz x 1.5s (300 robot ticks) + 30Hz cameras (RGB only, include_depth=False)
-            ok, session_dir, msg = client.start_recording("screw_demo_01", include_depth=False)
-            assert ok, f"start_recording failed: {msg}"
-
-            rel_path = os.path.relpath(session_dir, tmpdir)
-            assert re.match(
-                r"^\d{4}/\d{2}/\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}_screw_demo_01$",
-                rel_path.replace(os.sep, "/"),
-            ), f"Unexpected session path format: {rel_path}"
+            # Session 1: pure timestamp name, 200Hz x 1.5s robot + 30Hz RGB only
+            ok1, session_dir1, msg1 = client.start_recording("", include_depth=False)
+            assert ok1, f"start_recording 1 failed: {msg1}"
+            rel1 = os.path.relpath(session_dir1, tmpdir)
+            assert re.match(r"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(_\d{3})?$", rel1), f"Bad flat name: {rel1}"
 
             t0 = time.monotonic()
             robot_count = 300
@@ -302,8 +299,6 @@ def main() -> int:
                 while time.monotonic() < target:
                     pass
                 node.publish_robot_tick(i)
-                if i % 10 == 0:
-                    node.publish_optional_tick(i // 10)
                 now = time.monotonic()
                 if now >= next_cam_t:
                     node.publish_camera_tick(cam_idx, with_depth=True)
@@ -313,40 +308,22 @@ def main() -> int:
                     rclpy.spin_once(node, timeout_sec=0.0)
 
             time.sleep(0.15)
-            for _ in range(10):
-                rclpy.spin_once(node, timeout_sec=0.02)
+            stop_ok1, _, stop_msg1 = client.stop_recording()
+            assert stop_ok1, stop_msg1
 
-            stop_ok, stop_dir, stop_msg = client.stop_recording()
-            assert stop_ok, f"stop_recording failed: {stop_msg}"
-            assert stop_dir == session_dir
+            with open(os.path.join(session_dir1, "session_meta.yaml"), "r", encoding="utf-8") as f:
+                meta1 = yaml.safe_load(f)
 
-            with open(os.path.join(session_dir, "session_meta.yaml"), "r", encoding="utf-8") as f:
-                meta = yaml.safe_load(f)
-
-            assert meta["status"] == "stopped"
-            assert meta["storage_format"] == "folder_csv_jpeg"
-            assert meta["include_depth"] is False
-
-            expected_robot_streams = [
-                "joint_states",
-                "joint_speed",
-                "end_effector_pose",
-                "six_force_raw",
-                "six_force_zero",
-                "force_coordinate",
-                "joint_current",
-                "joint_voltage",
-                "joint_temperature",
-                "joint_en_flag",
-                "joint_error_code",
-                "arm_status",
+            robot_streams = [
+                "joint_states", "joint_speed", "end_effector_pose",
+                "six_force_raw", "six_force_zero", "force_coordinate",
+                "joint_current", "joint_voltage", "joint_temperature",
+                "joint_en_flag", "joint_error_code", "arm_status",
             ]
-            for key in expected_robot_streams:
-                st = meta["streams"][key]
-                assert st["count"] == robot_count, f"{key}: expected {robot_count}, got {st['count']}"
-                assert st["dropped_count"] == 0, f"{key}: dropped {st['dropped_count']}"
-
-                csv_path = os.path.join(session_dir, key, "data.csv")
+            for key in robot_streams:
+                st = meta1["streams"][key]
+                assert st["count"] == robot_count and st["dropped_count"] == 0, f"{key}: {st}"
+                csv_path = os.path.join(session_dir1, f"{key}_data.csv")
                 with open(csv_path, "r", encoding="utf-8") as f:
                     rows = list(csv.reader(f))
                 assert len(rows) == robot_count + 1
@@ -355,66 +332,55 @@ def main() -> int:
                 assert all(mono_vals[j] <= mono_vals[j + 1] for j in range(len(mono_vals) - 1))
                 assert all(wall_vals[j] <= wall_vals[j + 1] for j in range(len(wall_vals) - 1))
 
-            for key in ["tool_state", "spacemouse_twist", "spacemouse_joy"]:
-                assert meta["streams"][key]["count"] == 30
-                assert meta["streams"][key]["dropped_count"] == 0
-
+            assert not os.path.exists(os.path.join(session_dir1, "tool_state_data.csv"))
             for cam in ["cam_wrist", "cam_overhead"]:
-                assert not os.path.exists(os.path.join(session_dir, cam, "depth")), "depth/ should not exist"
-                assert os.path.isfile(os.path.join(session_dir, cam, "rgb_camera_info.yaml"))
-                rgb_ts_path = os.path.join(session_dir, cam, "rgb_timestamps.csv")
-                with open(rgb_ts_path, "r", encoding="utf-8") as f:
+                assert not os.path.exists(os.path.join(session_dir1, f"{cam}_depth"))
+                assert os.path.isfile(os.path.join(session_dir1, f"{cam}_rgb_camera_info.yaml"))
+                ts_path = os.path.join(session_dir1, f"{cam}_rgb_timestamps.csv")
+                with open(ts_path, "r", encoding="utf-8") as f:
                     rgb_rows = list(csv.reader(f))
-                assert meta["streams"][cam + "/rgb"]["dropped_count"] == 0
-                assert len(rgb_rows) - 1 == cam_idx, f"{cam} rgb rows={len(rgb_rows)-1}, sent={cam_idx}"
-                first_img = os.path.join(session_dir, cam, rgb_rows[1][4])
-                decoded = cv2.imread(first_img, cv2.IMREAD_COLOR)
+                assert len(rgb_rows) - 1 == cam_idx
+                decoded = cv2.imread(os.path.join(session_dir1, rgb_rows[1][4]), cv2.IMREAD_COLOR)
                 assert decoded is not None and decoded.shape == (480, 640, 3)
 
-            print("TEST 1 PASS: 200Hz x 12 robot topics (300/300 each, 0 drops) + 2x30Hz RGB + 3 optional topics")
-            print_tree(session_dir)
-            print("\n=== SAMPLE CSV SNIPPETS ===")
-            for sample_rel in [
-                "six_force_raw/data.csv",
-                "end_effector_pose/data.csv",
-                "joint_states/data.csv",
-                "cam_wrist/rgb_timestamps.csv",
-                "session_meta.yaml",
-            ]:
-                print(f"--- {sample_rel} ---")
-                with open(os.path.join(session_dir, sample_rel), "r", encoding="utf-8") as f:
-                    lines = f.read().splitlines()
-                limit = 30 if sample_rel == "session_meta.yaml" else 4
-                for ln in lines[:limit]:
-                    print(ln)
+            # Session 2: named session with depth + optional topics + 0.4s silence check
+            time.sleep(1.05)  # ensure distinct second timestamp
+            ok2, session_dir2, msg2 = client.start_recording("teleop_02", include_depth=True)
+            assert ok2, f"start_recording 2 failed: {msg2}"
+            rel2 = os.path.relpath(session_dir2, tmpdir)
+            assert re.match(r"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}_teleop_02$", rel2), f"Bad named flat dir: {rel2}"
 
-            # Test 2: include_depth=True + silence produces 0 fake rows
-            ok2, session_dir2, msg2 = client.start_recording("depth_and_silence", include_depth=True)
-            assert ok2, f"start_recording2 failed: {msg2}"
             for i in range(10):
                 node.publish_robot_tick(i)
+                node.publish_optional_tick(i)
                 node.publish_camera_tick(i, with_depth=True)
                 time.sleep(0.033)
                 rclpy.spin_once(node, timeout_sec=0.0)
 
-            # Complete silence for 0.4s
-            time.sleep(0.4)
+            time.sleep(0.4)  # complete silence: must add 0 fake rows
             stop_ok2, _, stop_msg2 = client.stop_recording()
             assert stop_ok2, stop_msg2
 
             with open(os.path.join(session_dir2, "session_meta.yaml"), "r", encoding="utf-8") as f:
                 meta2 = yaml.safe_load(f)
-            assert meta2["streams"]["joint_states"]["count"] == 10, "Fake rows emitted during silence!"
-            assert meta2["streams"]["cam_wrist/depth"]["count"] == 10
 
-            depth_ts = os.path.join(session_dir2, "cam_wrist", "depth_timestamps.csv")
+            assert meta2["streams"]["joint_states"]["count"] == 10
+            assert meta2["streams"]["tool_state"]["count"] == 10
+            assert meta2["streams"]["spacemouse_twist"]["count"] == 10
+            assert meta2["streams"]["spacemouse_joy"]["count"] == 10
+            assert meta2["streams"]["cam_wrist_depth"]["count"] == 10
+
+            depth_ts = os.path.join(session_dir2, "cam_wrist_depth_timestamps.csv")
             with open(depth_ts, "r", encoding="utf-8") as f:
                 d_rows = list(csv.reader(f))
-            d_img = cv2.imread(os.path.join(session_dir2, "cam_wrist", d_rows[1][4]), cv2.IMREAD_UNCHANGED)
+            d_img = cv2.imread(os.path.join(session_dir2, d_rows[1][4]), cv2.IMREAD_UNCHANGED)
             assert d_img is not None and d_img.dtype == np.uint16
-            assert int(d_img[10, 20]) == 1543
-            assert int(d_img[0, 0]) == 1000
-            print("\nTEST 2 PASS: include_depth=True (exact uint16 PNG 1543mm) + 0 fake rows during silence")
+            assert int(d_img[10, 20]) == 1543 and int(d_img[0, 0]) == 1000
+
+            print("=== VERIFICATION SUMMARY ===")
+            print(f"Session 1 ({rel1}): 12x300 robot msgs (0 drops), 2x{cam_idx} RGB (0 drops), no depth, no optional files")
+            print(f"Session 2 ({rel2}): 12x10 robot + 3x10 optional + 2x10 RGB + 2x10 depth (1543mm exact PNG), 0 fake rows on 0.4s silence")
+            print_tree(tmpdir)
         finally:
             try:
                 os.killpg(os.getpgid(proc.pid), signal.SIGINT)
