@@ -61,7 +61,8 @@
 | **Step 1** | Jetson 环境体检与 `apt` 依赖干跑校验 | **已完成**：确认 Orin Nano + Jammy 原生 Humble 可行性及无冲突依赖清单 |
 | **Step 2** | 搭建 `~/Desktop/robot_arm/rm_screw_ws`，拉取 `RealManRobot/ros2_rm_robot`（`humble` 分支 `5f6c295`），修复 ARM64 动态库并首次编译 | **已完成**：全部 **21 个官方功能包**编译通过，`ldd` 链接验证通过 |
 | **Step 3 (数据记录模块)** | 设计并实现 **`rm_screw_interfaces`** 与 **`rm_data_recorder`**（默认 `folder_recorder_node` 独立订阅分类文件夹直写；保留 `recorder_mode:=mcap` 及基线 Tag `v0.1.0-mcap-baseline`） | **已完成并验收**：<br>• `colcon test`：**8/8 通过**（C++ GTest 4/4 + Python Pytest 4/4）<br>• 10 工况多频率集成测试：**10/10 全通过**（200Hz 400/400 零丢帧、100Hz 200/200、50Hz 100/100、200→50Hz 就近抽帧 100/100、故障注入打标、MCAP `fastwrite`/`zstd_fast` 及深度开关全通过） |
-| **Step 3 (其余自研包)** | `rm_tool_manager`、`rm_spacemouse_teleop`、`rm_task_orchestrator` | **待开发**（复用/参考方案见 `docs/community_audit_and_reuse_plan.md`） |
+| **Step 3 (`rm_spacemouse_teleop`)** | 基于 `rm_65_6f.urdf` + KDL 雅可比的 6DoF SpaceMouse 遥操作（`movej_canfd` 严格保轴、无万向锁、看门狗、一键采点） | **已完成并验收**：<br>• `test_teleop_kinematics` GTest 6/6 通过（纯 +X/+Y 撞限位漂移 `< 0.16 mm`、垂直朝下 RPY 零万向锁）<br>• 闭环 ROS 2 集成测试通过（`movej_canfd` + `movep_canfd` + 172ms 看门狗停机） |
+| **Step 3 (其余自研包)** | `rm_tool_manager`、`rm_task_orchestrator` | **待开发**（复用/参考方案见 `docs/community_audit_and_reuse_plan.md`） |
 | **Step 4** | 阶段 B 真机与相机接入实测 | **待硬件到位后执行** |
 
 ---
@@ -141,7 +142,7 @@
 
 ### 5.3 后续待开发的 3 个 ROS 2 功能包 + Gazebo
 1. **`rm_tool_manager`**：封装 `rm_driver` 的末端 Modbus-RTU 读写话题，内部加 **RS485 总线互斥锁**，实现 **5 步严禁带电热插拔状态机**，发布 `/tool_manager/state`（`ToolSystemState.msg` 已在 `rm_screw_interfaces` 预留）。
-2. **`rm_spacemouse_teleop`**：复用 `spacenav` + `moveit_servo`（参考 `Wel2018/realman_teleop` 键位逻辑），实现 150ms 看门狗、使能键、死区、非对称一阶滤波、Z 轴桌面防撞软限位与一键采点写入 YAML。
+2. **`rm_spacemouse_teleop`**：**已完成（待真机手感微调）**——C++ KDL `rm_65_6f.urdf` 雅可比速度解算 → `/rm_driver/movej_canfd_cmd`（弧度，亦支持切 `movep_canfd`），含统一比例限位停机（不扯偏其他轴）、无万向锁、150ms 看门狗、使能键、Z 轴桌面软限位与一键采点。
 3. **`rm_task_orchestrator`**：轨迹重播状态机 + 12 孔阵列自动推算 + 集成 `DataRecorderClient` 同步录包 + 顶层 `bringup.launch.py`。
 4. **Gazebo 仿真与三维模型**：汇总机械侧工装模型与 `rm_models` / `realsense2_description`；在向用户确认安装 Gazebo Fortress 依赖后，跑通仿真演示与离线 `BaseBagExporter` 实现。
 

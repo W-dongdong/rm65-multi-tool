@@ -16,7 +16,8 @@
     └── src/
         ├── ros2_rm_robot/                 # 睿尔曼官方 ROS 2 驱动（humble 分支，零代码修改）
         ├── rm_screw_interfaces/           # 已完成：自定义消息与服务包
-        └── rm_data_recorder/              # 已完成：200Hz 无假数据汇聚、重力补偿与 MCAP 录包
+        ├── rm_data_recorder/              # 已完成：独立订阅扁平目录直写（保留 MCAP 备选）与重力补偿
+        └── rm_spacemouse_teleop/          # 已完成：KDL 雅可比 SpaceMouse 6DoF 遥操作（严格保轴+无万向锁）
 ```
 
 ## 交接阅读顺序

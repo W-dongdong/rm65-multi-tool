@@ -1,0 +1,28 @@
+spacemouse_teleop_node:
+  ros__parameters:
+    urdf_path: ""                         # Empty = resolve rm_description/urdf/rm_65_6f.urdf
+    backend_mode: "movej_canfd"           # "movej_canfd" (KDL Jacobian, default) or "movep_canfd"
+    control_frame: "base"                 # "base" (table frame) or "tool" (end-effector frame)
+    control_rate_hz: 50.0
+    canfd_follow: false
+    watchdog_timeout_ms: 150.0
+    require_deadman: true
+    deadman_button_index: 0               # Left button = Deadman enable
+    waypoint_button_index: 1              # Right button = Save waypoint on rising edge
+    waypoints_file: "~/Desktop/robot_arm/config/taught_waypoints.yaml"
+    axis_map: [0, 1, 2, 3, 4, 5]          # [vx, vy, vz, wx, wy, wz] from /spacenav/twist
+    axis_signs: [1.0, 1.0, 1.0, 1.0, 1.0, 1.0]
+    deadzone: 0.08
+    curve_exponent: 1.6
+    alpha_up: 0.25
+    alpha_down: 0.70
+    max_linear_vel_m_s: 0.10
+    max_angular_vel_rad_s: 0.40
+    speed_scale: 1.0
+    min_z_m: 0.02                         # Table anti-collision soft limit (m)
+    joint_limit_margin_rad: 0.05
+    sigma_stop: 0.015
+    sigma_warn: 0.05
+    max_joint_lead_rad: 0.05
+    tcp_offset_xyz: [0.0, 0.0, 0.0]
+    trace_csv_path: ""
