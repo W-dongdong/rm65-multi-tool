@@ -20,6 +20,7 @@
 #include "geometry_msgs/msg/pose.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "rclcpp/rclcpp.hpp"
+#include "rcl_interfaces/msg/set_parameters_result.hpp"
 #include "rm_ros_interfaces/msg/cartepos.hpp"
 #include "rm_ros_interfaces/msg/jointpos.hpp"
 #include "sensor_msgs/msg/joint_state.hpp"
@@ -254,6 +255,135 @@ public:
       "/rm_driver/movep_canfd_cmd", 10);
     pub_stop_ = this->create_publisher<std_msgs::msg::Empty>(
       "/rm_driver/move_stop_cmd", 10);
+
+    param_cb_handle_ = this->add_on_set_parameters_callback(
+      [this](const std::vector<rclcpp::Parameter> & params) {
+        rcl_interfaces::msg::SetParametersResult res;
+        res.successful = true;
+        std::lock_guard<std::mutex> lock(data_mutex_);
+        ShaperConfig new_scfg = shaper_.config();
+        KinematicsConfig new_kcfg = kinematics_.config();
+        bool new_req_deadman = require_deadman_;
+        double new_watchdog_ms = watchdog_timeout_ms_;
+
+        for (const auto & p : params) {
+          const std::string & name = p.get_name();
+          if (name == "speed_scale") {
+            const double v = p.as_double();
+            if (v <= 0.0 || v > 2.0) {
+              res.successful = false;
+              res.reason = "speed_scale must be in (0.0, 2.0]";
+              return res;
+            }
+            new_scfg.speed_scale = v;
+          } else if (name == "max_linear_vel_m_s") {
+            const double v = p.as_double();
+            if (v <= 0.0 || v > 0.5) {
+              res.successful = false;
+              res.reason = "max_linear_vel_m_s must be in (0.0, 0.5]";
+              return res;
+            }
+            new_scfg.max_linear_vel_m_s = v;
+          } else if (name == "max_angular_vel_rad_s") {
+            const double v = p.as_double();
+            if (v <= 0.0 || v > 2.0) {
+              res.successful = false;
+              res.reason = "max_angular_vel_rad_s must be in (0.0, 2.0]";
+              return res;
+            }
+            new_scfg.max_angular_vel_rad_s = v;
+          } else if (name == "deadzone") {
+            const double v = p.as_double();
+            if (v < 0.0 || v >= 0.9) {
+              res.successful = false;
+              res.reason = "deadzone must be in [0.0, 0.9)";
+              return res;
+            }
+            new_scfg.deadzone = v;
+          } else if (name == "curve_exponent") {
+            const double v = p.as_double();
+            if (v < 1.0 || v > 4.0) {
+              res.successful = false;
+              res.reason = "curve_exponent must be in [1.0, 4.0]";
+              return res;
+            }
+            new_scfg.curve_exponent = v;
+          } else if (name == "alpha_up") {
+            const double v = p.as_double();
+            if (v <= 0.0 || v > 1.0) {
+              res.successful = false;
+              res.reason = "alpha_up must be in (0.0, 1.0]";
+              return res;
+            }
+            new_scfg.alpha_up = v;
+          } else if (name == "alpha_down") {
+            const double v = p.as_double();
+            if (v <= 0.0 || v > 1.0) {
+              res.successful = false;
+              res.reason = "alpha_down must be in (0.0, 1.0]";
+              return res;
+            }
+            new_scfg.alpha_down = v;
+          } else if (name == "min_z_m") {
+            const double v = p.as_double();
+            if (v < -0.2 || v > 1.0) {
+              res.successful = false;
+              res.reason = "min_z_m must be in [-0.2, 1.0]";
+              return res;
+            }
+            new_kcfg.min_z_m = v;
+          } else if (name == "control_frame") {
+            const std::string v = p.as_string();
+            if (v != "base" && v != "tool") {
+              res.successful = false;
+              res.reason = "control_frame must be 'base' or 'tool'";
+              return res;
+            }
+            new_kcfg.control_frame = v;
+          } else if (name == "require_deadman") {
+            new_req_deadman = p.as_bool();
+          } else if (name == "watchdog_timeout_ms") {
+            const double v = p.as_double();
+            if (v < 20.0 || v > 2000.0) {
+              res.successful = false;
+              res.reason = "watchdog_timeout_ms must be in [20.0, 2000.0]";
+              return res;
+            }
+            new_watchdog_ms = v;
+          } else if (name == "axis_signs") {
+            const auto arr = p.as_double_array();
+            if (arr.size() != 6) {
+              res.successful = false;
+              res.reason = "axis_signs must have 6 elements";
+              return res;
+            }
+            for (std::size_t i = 0; i < 6; ++i) {
+              if (arr[i] != 1.0 && arr[i] != -1.0) {
+                res.successful = false;
+                res.reason = "each axis_signs entry must be 1.0 or -1.0";
+                return res;
+              }
+              new_scfg.axis_signs[i] = arr[i];
+            }
+          } else if (name == "tcp_offset_xyz") {
+            const auto arr = p.as_double_array();
+            if (arr.size() != 3) {
+              res.successful = false;
+              res.reason = "tcp_offset_xyz must have 3 elements";
+              return res;
+            }
+            for (std::size_t i = 0; i < 3; ++i) {
+              new_kcfg.tcp_offset_xyz[i] = arr[i];
+            }
+          }
+        }
+
+        shaper_.set_config(new_scfg);
+        kinematics_.set_config(new_kcfg);
+        require_deadman_ = new_req_deadman;
+        watchdog_timeout_ms_ = new_watchdog_ms;
+        return res;
+      });
 
     const auto period_ns =
       std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -573,6 +703,7 @@ private:
   rclcpp::Publisher<rm_ros_interfaces::msg::Cartepos>::SharedPtr pub_movep_;
   rclcpp::Publisher<std_msgs::msg::Empty>::SharedPtr pub_stop_;
   rclcpp::TimerBase::SharedPtr control_timer_;
+  rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr param_cb_handle_;
 };
 
 }  // namespace rm_spacemouse_teleop

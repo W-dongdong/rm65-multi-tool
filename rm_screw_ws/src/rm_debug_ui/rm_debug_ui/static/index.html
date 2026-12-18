@@ -1,0 +1,1124 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RM65-6F 多工具调试控制台</title>
+<style>
+  :root {
+    --bg: #0f1419;
+    --panel: #171e26;
+    --panel-2: #1f2933;
+    --border: #2e3b48;
+    --text: #e6edf3;
+    --muted: #8b9bb0;
+    --accent: #3b82f6;
+    --accent-hover: #2563eb;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --danger: #ef4444;
+    --danger-hover: #dc2626;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 16px;
+    background: rgba(15, 20, 25, 0.96);
+    border-bottom: 1px solid var(--border);
+    backdrop-filter: blur(6px);
+  }
+  .brand { font-weight: 700; font-size: 15px; letter-spacing: 0.3px; }
+  .badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #4b5563; }
+  .badge.on { color: var(--text); border-color: rgba(34,197,94,0.45); }
+  .badge.on .dot { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+  .badge.warn { color: #fde68a; border-color: rgba(245,158,11,0.5); }
+  .badge.warn .dot { background: var(--warn); }
+  .estop-btn {
+    padding: 8px 18px;
+    border: none;
+    border-radius: 6px;
+    background: var(--danger);
+    color: #fff;
+    font-weight: 800;
+    font-size: 13px;
+    letter-spacing: 0.5px;
+    cursor: pointer;
+    box-shadow: 0 0 12px rgba(239,68,68,0.45);
+  }
+  .estop-btn:hover { background: var(--danger-hover); }
+  .container {
+    max-width: 1480px;
+    margin: 0 auto;
+    padding: 12px 14px 160px;
+    display: grid;
+    grid-template-columns: repeat(12, 1fr);
+    gap: 12px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .span-12 { grid-column: span 12; }
+  .span-7 { grid-column: span 7; }
+  .span-6 { grid-column: span 6; }
+  .span-5 { grid-column: span 5; }
+  @media (max-width: 1100px) {
+    .span-7, .span-6, .span-5 { grid-column: span 12; }
+  }
+  .card-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-weight: 700;
+    font-size: 13.5px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 7px;
+  }
+  .sub { font-size: 11.5px; color: var(--muted); font-weight: 400; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .grid-6 { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+  @media (max-width: 720px) { .grid-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  .proc-item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 6px;
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+  }
+  .proc-name { font-weight: 600; font-size: 13px; }
+  .proc-meta { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+  button {
+    padding: 5px 11px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    background: #273341;
+    color: var(--text);
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 0.12s;
+  }
+  button:hover { background: #334254; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.primary:hover { background: var(--accent-hover); }
+  button.ok { background: #15803d; border-color: #16a34a; color: #fff; }
+  button.ok:hover { background: #166534; }
+  button.warn { background: #b45309; border-color: #d97706; color: #fff; }
+  button.danger { background: #b91c1c; border-color: #dc2626; color: #fff; }
+  button.sm { padding: 3px 8px; font-size: 11.5px; }
+  button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  input, select {
+    background: #0f151c;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+  input[type="number"] { width: 78px; font-family: var(--mono); }
+  input[type="range"] { padding: 0; accent-color: var(--accent); flex: 1; min-width: 90px; }
+  .param-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .param-row label { width: 145px; font-size: 12px; color: #cbd5e1; flex-shrink: 0; }
+  .param-hint { font-size: 11px; color: var(--muted); min-width: 52px; font-family: var(--mono); text-align: right; }
+  .section-box {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 9px 10px;
+  }
+  .section-head {
+    font-size: 12px;
+    font-weight: 700;
+    color: #93c5fd;
+    margin-bottom: 7px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .kv-box {
+    background: #10161d;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 5px 7px;
+    text-align: center;
+    font-family: var(--mono);
+  }
+  .kv-k { font-size: 10.5px; color: var(--muted); }
+  .kv-v { font-size: 13px; font-weight: 700; color: var(--text); }
+  .kv-v.nan { color: #64748b; font-weight: 400; }
+  .bar-track {
+    position: relative;
+    height: 10px;
+    background: #0d131a;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .bar-mid { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: #475569; }
+  .bar-fill { position: absolute; top: 0; bottom: 0; background: var(--accent); }
+  .tabs { display: flex; gap: 6px; }
+  .tab-pane { display: none; }
+  .tab-pane.active { display: block; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; font-family: var(--mono); }
+  th, td { border-bottom: 1px solid var(--border); padding: 4px 6px; text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-family: inherit; }
+  .log-drawer {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 90;
+    background: #0b1015;
+    border-top: 1px solid var(--border);
+  }
+  .log-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 14px;
+    background: #141b23;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .log-body {
+    height: 130px;
+    overflow-y: auto;
+    padding: 6px 14px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    display: block;
+  }
+  .log-body.collapsed { display: none; }
+  .ev-info { color: #cbd5e1; }
+  .ev-warn { color: #fbbf24; }
+  .ev-error { color: #f87171; font-weight: 600; }
+  .modal-bg {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.65);
+    z-index: 200;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+  .modal-bg.open { display: flex; }
+  .modal {
+    width: min(860px, 96vw);
+    max-height: 82vh;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .modal pre {
+    margin: 0;
+    padding: 10px 12px;
+    background: #0a0f14;
+    color: #dbeafe;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    overflow: auto;
+    flex: 1;
+    min-height: 280px;
+    white-space: pre-wrap;
+  }
+  .toast {
+    position: fixed;
+    top: 62px;
+    right: 16px;
+    z-index: 250;
+    padding: 8px 14px;
+    border-radius: 6px;
+    font-size: 12px;
+    background: #1e293b;
+    border: 1px solid var(--accent);
+    color: #fff;
+    display: none;
+    max-width: 420px;
+  }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="row">
+    <div class="brand">RM65-6F 多工具调试控制台</div>
+    <span class="badge" id="b-sse"><span class="dot"></span>连接中</span>
+  </div>
+  <div class="badges">
+    <span class="badge" id="b-robot"><span class="dot"></span>机械臂</span>
+    <span class="badge" id="b-tool"><span class="dot"></span>工具管理</span>
+    <span class="badge" id="b-orch"><span class="dot"></span>轨迹规划</span>
+    <span class="badge" id="b-rec"><span class="dot"></span>数据录制</span>
+    <span class="badge" id="b-sm"><span class="dot"></span>SpaceMouse</span>
+    <span class="badge" id="b-active-tool">工具: --</span>
+    <span class="badge" id="b-disk">磁盘: --</span>
+  </div>
+  <button class="estop-btn" onclick="triggerEstop()">急停 STOP</button>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div class="container">
+  <!-- Panel 1: Process Manager -->
+  <div class="card span-5">
+    <div class="card-title">
+      <span>① 模块一键启停</span>
+      <span class="sub">进程组托管 · 退出无残留</span>
+    </div>
+    <div class="proc-item">
+      <div>
+        <div class="proc-name">工具与快换管理 (rm_tool_manager)</div>
+        <div class="proc-meta" id="pm-tool_manager">未运行</div>
+      </div>
+      <div class="row">
+        <select id="tm-mode" title="RS485 传输后端">
+          <option value="mock">mock (仿真)</option>
+          <option value="rm_driver">rm_driver (真机)</option>
+          <option value="serial_rtu">serial_rtu (USB-485)</option>
+        </select>
+        <button class="ok sm" onclick="startProc('tool_manager', {transport_mode: val('tm-mode')})">启动</button>
+        <button class="danger sm" onclick="stopProc('tool_manager')">停止</button>
+        <button class="sm" onclick="viewLogs('tool_manager')">日志</button>
+      </div>
+    </div>
+    <div class="proc-item">
+      <div>
+        <div class="proc-name">轨迹示教与 S 曲线回放 (orchestrator)</div>
+        <div class="proc-meta" id="pm-orchestrator">未运行</div>
+      </div>
+      <div class="row">
+        <button class="ok sm" onclick="startProc('orchestrator', {})">启动</button>
+        <button class="danger sm" onclick="stopProc('orchestrator')">停止</button>
+        <button class="sm" onclick="viewLogs('orchestrator')">日志</button>
+      </div>
+    </div>
+    <div class="proc-item">
+      <div>
+        <div class="proc-name">数据录制 + 重力补偿 (data_recorder)</div>
+        <div class="proc-meta" id="pm-data_recorder">未运行</div>
+      </div>
+      <div class="row">
+        <label style="font-size:11px;color:var(--muted)"><input type="checkbox" id="dr-drv"> 含驱动</label>
+        <button class="ok sm" onclick="startProc('data_recorder', {enable_driver: checked('dr-drv'), enable_depth: checked('rec-depth')})">启动</button>
+        <button class="danger sm" onclick="stopProc('data_recorder')">停止</button>
+        <button class="sm" onclick="viewLogs('data_recorder')">日志</button>
+      </div>
+    </div>
+    <div class="proc-item">
+      <div>
+        <div class="proc-name">SpaceMouse 遥操作 (spacemouse)</div>
+        <div class="proc-meta" id="pm-spacemouse">未运行</div>
+      </div>
+      <div class="row">
+        <button class="ok sm" onclick="startProc('spacemouse', {})">启动</button>
+        <button class="danger sm" onclick="stopProc('spacemouse')">停止</button>
+        <button class="sm" onclick="viewLogs('spacemouse')">日志</button>
+      </div>
+    </div>
+    <div class="proc-item">
+      <div>
+        <div class="proc-name">双 RealSense 相机 (cameras)</div>
+        <div class="proc-meta" id="pm-cameras">未运行</div>
+      </div>
+      <div class="row">
+        <button class="ok sm" onclick="startProc('cameras', {enable_depth: checked('rec-depth')})">启动</button>
+        <button class="danger sm" onclick="stopProc('cameras')">停止</button>
+        <button class="sm" onclick="viewLogs('cameras')">日志</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Panel 2: Live Parameter Tuning (Trajectory Safety + SpaceMouse Sensitivity) -->
+  <div class="card span-7">
+    <div class="card-title">
+      <span>② 安全参数与 SpaceMouse 灵敏度热调</span>
+      <div class="tabs">
+        <button class="sm active" id="tab-btn-sm" onclick="switchTab('sm')">SpaceMouse 手感</button>
+        <button class="sm" id="tab-btn-orch" onclick="switchTab('orch')">轨迹安全高度 &amp; TCP</button>
+      </div>
+    </div>
+
+    <!-- SpaceMouse Sensitivity Tab -->
+    <div class="tab-pane active" id="tab-sm">
+      <div class="row" style="margin-bottom:8px;justify-content:space-between;">
+        <div class="row">
+          <span class="sub">快捷预设：</span>
+          <button class="sm" onclick="applySmPreset(0.25, 0.06, 0.25, 2.0, 0.10)">新手慢速 0.25x</button>
+          <button class="sm" onclick="applySmPreset(0.50, 0.10, 0.40, 1.8, 0.08)">精细对齐 0.50x</button>
+          <button class="sm" onclick="applySmPreset(1.00, 0.10, 0.40, 1.6, 0.08)">标准 1.0x</button>
+        </div>
+        <span class="sub" id="sm-param-src">未读取</span>
+      </div>
+
+      <div class="grid-2">
+        <div class="section-box">
+          <div class="param-row">
+            <label>总速度倍率 speed_scale</label>
+            <input type="range" id="sm-speed-r" min="0.05" max="1.5" step="0.05" oninput="syncNum('sm-speed', this.value)">
+            <input type="number" id="sm-speed" min="0.05" max="2.0" step="0.05" value="1.0" oninput="syncRng('sm-speed-r', this.value)">
+          </div>
+          <div class="param-row">
+            <label>线速度上限 (m/s)</label>
+            <input type="range" id="sm-vlin-r" min="0.01" max="0.25" step="0.01" oninput="syncNum('sm-vlin', this.value)">
+            <input type="number" id="sm-vlin" min="0.01" max="0.5" step="0.01" value="0.10" oninput="syncRng('sm-vlin-r', this.value)">
+          </div>
+          <div class="param-row">
+            <label>角速度上限 (rad/s)</label>
+            <input type="range" id="sm-vang-r" min="0.05" max="1.2" step="0.05" oninput="syncNum('sm-vang', this.value)">
+            <input type="number" id="sm-vang" min="0.05" max="2.0" step="0.05" value="0.40" oninput="syncRng('sm-vang-r', this.value)">
+          </div>
+          <div class="param-row">
+            <label>中心死区 deadzone</label>
+            <input type="range" id="sm-dz-r" min="0" max="0.35" step="0.01" oninput="syncNum('sm-dz', this.value);drawCurve()">
+            <input type="number" id="sm-dz" min="0" max="0.8" step="0.01" value="0.08" oninput="syncRng('sm-dz-r', this.value);drawCurve()">
+          </div>
+          <div class="param-row">
+            <label>指数曲线 curve_exp</label>
+            <input type="range" id="sm-exp-r" min="1.0" max="3.5" step="0.1" oninput="syncNum('sm-exp', this.value);drawCurve()">
+            <input type="number" id="sm-exp" min="1.0" max="4.0" step="0.1" value="1.6" oninput="syncRng('sm-exp-r', this.value);drawCurve()">
+          </div>
+          <div class="param-row">
+            <label>加速滤波 alpha_up</label>
+            <input type="range" id="sm-aup-r" min="0.05" max="1.0" step="0.05" oninput="syncNum('sm-aup', this.value)">
+            <input type="number" id="sm-aup" min="0.01" max="1.0" step="0.05" value="0.25" oninput="syncRng('sm-aup-r', this.value)">
+          </div>
+          <div class="param-row">
+            <label>松手刹车 alpha_down</label>
+            <input type="range" id="sm-adn-r" min="0.1" max="1.0" step="0.05" oninput="syncNum('sm-adn', this.value)">
+            <input type="number" id="sm-adn" min="0.01" max="1.0" step="0.05" value="0.70" oninput="syncRng('sm-adn-r', this.value)">
+          </div>
+          <div class="param-row">
+            <label>桌面软限位 min_z_m</label>
+            <input type="range" id="sm-minz-r" min="-0.05" max="0.40" step="0.005" oninput="syncNum('sm-minz', this.value)">
+            <input type="number" id="sm-minz" min="-0.2" max="1.0" step="0.005" value="0.02" oninput="syncRng('sm-minz-r', this.value)">
+          </div>
+          <div class="row">
+            <label>参考系:
+              <select id="sm-frame">
+                <option value="base">base (桌面)</option>
+                <option value="tool">tool (末端)</option>
+              </select>
+            </label>
+            <label><input type="checkbox" id="sm-deadman" checked> 需按死人键</label>
+            <label>看门狗ms <input type="number" id="sm-wd" value="150" step="10" style="width:62px"></label>
+          </div>
+        </div>
+
+        <div class="section-box" style="display:flex;flex-direction:column;gap:8px;">
+          <div class="section-head">
+            <span>死区与指数灵敏度曲线预览</span>
+            <span id="sm-btn-led" class="sub">按钮: --</span>
+          </div>
+          <svg id="curve-svg" viewBox="0 0 220 96" style="width:100%;height:96px;background:#0d131a;border:1px solid var(--border);border-radius:4px;">
+            <line x1="16" y1="82" x2="210" y2="82" stroke="#334155" stroke-width="1"/>
+            <line x1="16" y1="8" x2="16" y2="82" stroke="#334155" stroke-width="1"/>
+            <path id="curve-path" d="" fill="none" stroke="#3b82f6" stroke-width="2.2"/>
+            <text x="19" y="18" fill="#64748b" font-size="9">输出速度</text>
+            <text x="165" y="92" fill="#64748b" font-size="9">推杆幅度</text>
+          </svg>
+          <div class="section-head" style="margin:0;"><span>6 轴方向翻转 (±1)</span></div>
+          <div class="grid-6" id="axis-sign-btns"></div>
+          <div class="section-head" style="margin:0;"><span>实时 SpaceMouse 输入</span></div>
+          <div id="sm-bars" style="display:flex;flex-direction:column;gap:3px;"></div>
+        </div>
+      </div>
+
+      <div class="row" style="margin-top:8px;justify-content:flex-end;">
+        <button onclick="loadParams('spacemouse')">读取当前值</button>
+        <button class="primary" onclick="applySmParams()">应用热生效</button>
+        <button class="warn" onclick="saveSmYaml()">写回 YAML 保存</button>
+      </div>
+    </div>
+
+    <!-- Orchestrator Safety Height Tab -->
+    <div class="tab-pane" id="tab-orch">
+      <div class="row" style="margin-bottom:8px;justify-content:space-between;">
+        <span class="sub">修改轨迹规划安全高度与 TCP 偏置，免重启实时生效。</span>
+        <span class="sub" id="orch-param-src">未读取</span>
+      </div>
+      <div class="section-box">
+        <div class="param-row">
+          <label>最低安全高度 min_safe_z_m</label>
+          <input type="range" id="or-minz-r" min="-0.05" max="0.40" step="0.005" oninput="syncNum('or-minz', this.value)">
+          <input type="number" id="or-minz" step="0.005" value="0.02" oninput="syncRng('or-minz-r', this.value)">
+          <span class="param-hint" id="or-minz-mm">20 mm</span>
+        </div>
+        <div class="param-row">
+          <label>自动门形抬升 safe_arch_z_m</label>
+          <input type="range" id="or-arch-r" min="0.05" max="0.60" step="0.01" oninput="syncNum('or-arch', this.value)">
+          <input type="number" id="or-arch" step="0.01" value="0.24" oninput="syncRng('or-arch-r', this.value)">
+          <span class="param-hint" id="or-arch-mm">240 mm</span>
+        </div>
+        <div class="param-row">
+          <label>直线速度上限 (m/s)</label>
+          <input type="range" id="or-vlin-r" min="0.01" max="0.20" step="0.01" oninput="syncNum('or-vlin', this.value)">
+          <input type="number" id="or-vlin" step="0.01" value="0.06" oninput="syncRng('or-vlin-r', this.value)">
+          <span class="param-hint">m/s</span>
+        </div>
+        <div class="param-row">
+          <label>当前工具 profile</label>
+          <select id="or-profile">
+            <option value="empty_quicklink">empty_quicklink (空快换)</option>
+            <option value="suction_evs01">suction_evs01 (吸盘)</option>
+            <option value="gripper_90d">gripper_90d (夹爪)</option>
+            <option value="screwdriver">screwdriver (螺丝刀)</option>
+          </select>
+        </div>
+        <div class="param-row">
+          <label>TCP 偏置 tcp_offset_xyz (m)</label>
+          <span>X</span><input type="number" id="or-tx" step="0.001" value="0.0">
+          <span>Y</span><input type="number" id="or-ty" step="0.001" value="0.0">
+          <span>Z</span><input type="number" id="or-tz" step="0.001" value="0.071">
+          <span class="param-hint" id="or-tz-mm">71 mm</span>
+        </div>
+        <div class="row">
+          <label><input type="checkbox" id="or-guard" checked> 启用安全高度拦截 (约束 A)</label>
+          <label><input type="checkbox" id="or-autoarch" checked> 启用自动门形抬升 (约束 B)</label>
+        </div>
+      </div>
+      <div class="row" style="margin-top:8px;justify-content:flex-end;">
+        <button onclick="loadParams('orchestrator')">读取当前值</button>
+        <button class="primary" onclick="applyOrchParams()">应用热生效</button>
+        <button class="warn" onclick="saveOrchYaml()">写回 YAML 保存</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Panel 3: RS485 QuickLink & 4 Tools -->
+  <div class="card span-6">
+    <div class="card-title">
+      <span>③ RS485 快换与末端工具调试台</span>
+      <span class="sub">统一接口 /tool_manager/control</span>
+    </div>
+
+    <div class="section-box">
+      <div class="section-head">
+        <span>QuickLink L2 快换头</span>
+        <span id="ql-status" class="sub">锁紧: -- · 供电: --</span>
+      </div>
+      <div class="row">
+        <select id="ql-mount-tool">
+          <option value="suction_evs01">吸盘 suction_evs01</option>
+          <option value="gripper_90d">夹爪 gripper_90d</option>
+          <option value="screwdriver">螺丝刀 screwdriver</option>
+        </select>
+        <button class="primary" onclick="toolCmd({target:'quicklink', action:'mount', tool_profile: val('ql-mount-tool')})">安全挂载</button>
+        <button class="danger" onclick="confirmUnmount()">安全卸载</button>
+        <button onclick="toolCmd({target:'quicklink', action:'power_off'})">仅断工具电</button>
+        <button onclick="toolCmd({target:'quicklink', action:'status'})">刷新状态</button>
+      </div>
+    </div>
+
+    <div class="grid-3">
+      <div class="section-box">
+        <div class="section-head"><span>钧舵吸盘 EVS01</span></div>
+        <div class="kv-box" style="margin-bottom:6px;">
+          <div class="kv-k">真空度 / 吸附</div>
+          <div class="kv-v" id="suc-val">-- kPa</div>
+        </div>
+        <div class="row" style="margin-bottom:6px;">
+          <input type="range" id="suc-pct-r" min="10" max="70" value="60" oninput="syncNum('suc-pct', this.value)">
+          <input type="number" id="suc-pct" min="10" max="70" value="60" style="width:52px" oninput="syncRng('suc-pct-r', this.value)">
+          <span class="sub">%</span>
+        </div>
+        <div class="row">
+          <button class="ok sm" onclick="toolCmd({target:'suction', action:'suck', value: num('suc-pct')})">吸取</button>
+          <button class="warn sm" onclick="toolCmd({target:'suction', action:'release'})">吹气释放</button>
+          <button class="sm" onclick="toolCmd({target:'suction', action:'stop'})">停</button>
+        </div>
+      </div>
+
+      <div class="section-box">
+        <div class="section-head"><span>知行夹爪 90D</span></div>
+        <div class="kv-box" style="margin-bottom:6px;">
+          <div class="kv-k">开度 / 夹持</div>
+          <div class="kv-v" id="grp-val">-- mm</div>
+        </div>
+        <div class="row" style="margin-bottom:4px;">
+          <span class="sub">目标</span>
+          <input type="range" id="grp-pos-r" min="0" max="90" value="45" oninput="syncNum('grp-pos', this.value)">
+          <input type="number" id="grp-pos" min="0" max="90" value="45" style="width:52px" oninput="syncRng('grp-pos-r', this.value)">
+        </div>
+        <div class="row" style="margin-bottom:6px;">
+          <span class="sub">速</span><input type="number" id="grp-spd" min="1" max="100" value="50" style="width:46px">
+          <span class="sub">力</span><input type="number" id="grp-frc" min="1" max="100" value="50" style="width:46px">
+        </div>
+        <div class="row">
+          <button class="sm" onclick="toolCmd({target:'gripper', action:'open', aux_value:num('grp-spd'), limit_value:num('grp-frc'), wait_done:true})">全开</button>
+          <button class="primary sm" onclick="toolCmd({target:'gripper', action:'move', value:num('grp-pos'), aux_value:num('grp-spd'), limit_value:num('grp-frc'), wait_done:true})">定位</button>
+          <button class="ok sm" onclick="toolCmd({target:'gripper', action:'close', aux_value:num('grp-spd'), limit_value:num('grp-frc'), wait_done:true})">闭合</button>
+        </div>
+      </div>
+
+      <div class="section-box">
+        <div class="section-head"><span>电动螺丝刀</span></div>
+        <div class="kv-box" style="margin-bottom:6px;">
+          <div class="kv-k">运行状态</div>
+          <div class="kv-v" id="scr-val">OFF</div>
+        </div>
+        <div class="row" style="margin-bottom:8px;">
+          <span class="sub">定时(s)</span>
+          <input type="number" id="scr-dur" min="0.1" max="6.0" step="0.1" value="2.0" style="width:60px">
+        </div>
+        <div class="row">
+          <button class="ok sm" onclick="toolCmd({target:'screwdriver', action:'start', value:num('scr-dur')})">正转</button>
+          <button class="warn sm" onclick="toolCmd({target:'screwdriver', action:'reverse', value:num('scr-dur')})">反转</button>
+          <button class="danger sm" onclick="toolCmd({target:'screwdriver', action:'stop'})">停止</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Panel 4: Trajectory Teach & Replay -->
+  <div class="card span-6">
+    <div class="card-title">
+      <span>④ 轨迹示教与 S 曲线回放</span>
+      <span class="sub">trajectories_recording/</span>
+    </div>
+    <div class="section-box">
+      <div class="section-head"><span>示教录制关键检查点</span></div>
+      <div class="row" style="margin-bottom:6px;">
+        <input id="tr-session" placeholder="轨迹名称 (例: demo_pick)" style="flex:1;min-width:130px;">
+        <button class="ok sm" onclick="trajRec({action:'start', session_name:val('tr-session')})">开始示教</button>
+        <button class="primary sm" onclick="trajRec({action:'save'})">保存结束</button>
+        <button class="sm" onclick="trajRec({action:'cancel'})">取消</button>
+      </div>
+      <div class="row">
+        <input id="tr-wp" placeholder="点位名 (wp1)" style="width:95px;">
+        <select id="tr-role">
+          <option value="start">start</option>
+          <option value="checkpoint" selected>checkpoint</option>
+          <option value="goal">goal</option>
+        </select>
+        <select id="tr-motion">
+          <option value="joint_scurve">joint_scurve</option>
+          <option value="linear_scurve">linear_scurve</option>
+        </select>
+        <input id="tr-act" placeholder="动作备注(none)" value="none" style="width:105px;">
+        <button class="sm" onclick="trajRec({action:'add_waypoint', waypoint_name:val('tr-wp'), role:val('tr-role'), motion_type:val('tr-motion'), tool_action:val('tr-act')})">+ 打检查点</button>
+      </div>
+    </div>
+    <div class="section-box">
+      <div class="section-head"><span>选择已有轨迹并回放</span></div>
+      <div class="row">
+        <select id="tr-list" style="flex:1;min-width:160px;"></select>
+        <span class="sub">倍速</span>
+        <input type="number" id="tr-spd" min="0.1" max="1.0" step="0.1" value="0.5" style="width:56px;">
+        <button class="primary sm" onclick="trajReplay('play')">回放</button>
+        <button class="danger sm" onclick="trajReplay('stop')">停止</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Panel 5: Data Recorder & Live Telemetry -->
+  <div class="card span-12">
+    <div class="card-title">
+      <span>⑤ 多模态数据录制 &amp; 六维力 / 关节实时看板</span>
+      <span class="sub" id="rec-meta">录制状态: IDLE</span>
+    </div>
+    <div class="grid-2">
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <div class="section-box">
+          <div class="section-head"><span>data_recording/ 扁平数据录制</span></div>
+          <div class="row">
+            <input id="rec-name" placeholder="可选会话备注名" style="flex:1;min-width:140px;">
+            <label style="font-size:12px;"><input type="checkbox" id="rec-depth"> 含深度图</label>
+            <button class="ok" onclick="recCtrl(true)">开始录制</button>
+            <button class="danger" onclick="recCtrl(false)">停止录制</button>
+          </div>
+          <div class="sub" id="rec-path" style="margin-top:6px;font-family:var(--mono);">当前目录: --</div>
+        </div>
+
+        <div class="section-box">
+          <div class="section-head"><span>4 工具重力补偿标定状态</span></div>
+          <table>
+            <thead><tr><th>工具</th><th>标定</th><th>残余力 RMS</th><th>操作</th></tr></thead>
+            <tbody id="grav-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <div class="section-box">
+          <div class="section-head"><span>6 关节角度 (deg)</span><span class="sub" id="tcp-xyz">TCP XYZ: --</span></div>
+          <div class="grid-6" id="joint-grid"></div>
+        </div>
+        <div class="section-box">
+          <div class="section-head">
+            <span>六维力对比：原始 vs 重力补偿后净力</span>
+            <span class="sub">首测核对单位: N / N·m</span>
+          </div>
+          <table>
+            <thead><tr><th>分量</th><th>原始 six_force</th><th>去重净力 comp</th><th>校零 six_zero</th></tr></thead>
+            <tbody id="force-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Log Drawer -->
+<div class="log-drawer">
+  <div class="log-head" onclick="toggleLogDrawer()">
+    <span>实时操作与防呆拦截日志（点击折叠/展开）</span>
+    <span class="sub" id="log-count">0 条</span>
+  </div>
+  <div class="log-body" id="log-body"></div>
+</div>
+
+<!-- Process Log Modal -->
+<div class="modal-bg" id="modal-bg" onclick="if(event.target===this) closeModal()">
+  <div class="modal">
+    <div class="log-head" style="cursor:default;">
+      <span id="modal-title">节点日志</span>
+      <div class="row">
+        <button class="sm" onclick="refreshModalLogs()">刷新</button>
+        <button class="sm" onclick="closeModal()">关闭</button>
+      </div>
+    </div>
+    <pre id="modal-pre"></pre>
+  </div>
+</div>
+
+<script>
+const axisNames = ['X', 'Y', 'Z', 'Rx', 'Ry', 'Rz'];
+const forceNames = ['Fx (N)', 'Fy (N)', 'Fz (N)', 'Tx (Nm)', 'Ty (Nm)', 'Tz (Nm)'];
+let axisSigns = [1, 1, 1, 1, 1, 1];
+let currentLogProc = '';
+let lastTrajSig = '';
+let toastTimer = null;
+
+const $ = (id) => document.getElementById(id);
+const val = (id) => $(id).value;
+const num = (id) => parseFloat($(id).value) || 0;
+const checked = (id) => $(id).checked;
+const syncNum = (id, v) => { $(id).value = v; updateHints(); };
+const syncRng = (id, v) => { $(id).value = v; updateHints(); };
+
+function toast(msg, isErr = false) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.style.borderColor = isErr ? '#ef4444' : '#3b82f6';
+  el.style.display = 'block';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.style.display = 'none'; }, 3800);
+}
+
+function fmt(v, d = 2) {
+  if (v === null || v === undefined || Number.isNaN(v)) return '--';
+  return Number(v).toFixed(d);
+}
+
+function updateHints() {
+  $('or-minz-mm').textContent = Math.round(num('or-minz') * 1000) + ' mm';
+  $('or-arch-mm').textContent = Math.round(num('or-arch') * 1000) + ' mm';
+  $('or-tz-mm').textContent = Math.round(num('or-tz') * 1000) + ' mm';
+}
+
+function initStaticWidgets() {
+  const sWrap = $('axis-sign-btns');
+  sWrap.innerHTML = axisNames.map((n, i) =>
+    `<button class="sm" id="as-${i}" onclick="flipAxis(${i})">${n}: +1</button>`
+  ).join('');
+
+  const bWrap = $('sm-bars');
+  bWrap.innerHTML = axisNames.map((n, i) =>
+    `<div style="display:flex;align-items:center;gap:6px;font-size:11px;font-family:var(--mono);">
+      <span style="width:20px;color:var(--muted)">${n}</span>
+      <div class="bar-track" style="flex:1;"><div class="bar-mid"></div><div class="bar-fill" id="bf-${i}"></div></div>
+      <span style="width:38px;text-align:right" id="bv-${i}">0.00</span>
+    </div>`
+  ).join('');
+
+  $('joint-grid').innerHTML = [1,2,3,4,5,6].map(i =>
+    `<div class="kv-box"><div class="kv-k">J${i}</div><div class="kv-v nan" id="jv-${i-1}">--</div></div>`
+  ).join('');
+
+  $('force-tbody').innerHTML = forceNames.map((n, i) =>
+    `<tr><td>${n}</td><td id="fr-${i}">--</td><td id="fc-${i}">--</td><td id="fz-${i}">--</td></tr>`
+  ).join('');
+
+  drawCurve();
+  updateHints();
+}
+
+function flipAxis(i) {
+  axisSigns[i] = axisSigns[i] > 0 ? -1 : 1;
+  renderAxisSigns();
+}
+function renderAxisSigns() {
+  for (let i = 0; i < 6; i++) {
+    const b = $('as-' + i);
+    b.textContent = `${axisNames[i]}: ${axisSigns[i] > 0 ? '+1' : '-1'}`;
+    b.classList.toggle('warn', axisSigns[i] < 0);
+  }
+}
+
+function drawCurve() {
+  const dz = Math.min(0.85, Math.max(0, num('sm-dz')));
+  const exp = Math.min(4.0, Math.max(1.0, num('sm-exp')));
+  const pts = [];
+  for (let i = 0; i <= 50; i++) {
+    const x = i / 50;
+    let y = 0;
+    if (x > dz) {
+      y = Math.pow((x - dz) / (1 - dz), exp);
+    }
+    const px = 16 + x * 194;
+    const py = 82 - y * 72;
+    pts.push(`${i === 0 ? 'M' : 'L'}${px.toFixed(1)},${py.toFixed(1)}`);
+  }
+  $('curve-path').setAttribute('d', pts.join(' '));
+}
+
+function switchTab(t) {
+  $('tab-sm').classList.toggle('active', t === 'sm');
+  $('tab-orch').classList.toggle('active', t === 'orch');
+  $('tab-btn-sm').classList.toggle('active', t === 'sm');
+  $('tab-btn-orch').classList.toggle('active', t === 'orch');
+}
+
+async function postJson(url, body = {}) {
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return await resp.json();
+}
+
+async function triggerEstop() {
+  const r = await postJson('/api/estop', {});
+  toast(r.message || '急停已发送', true);
+}
+
+async function startProc(name, options) {
+  const r = await postJson('/api/process/start', { name, options });
+  toast(r.message || '', !r.ok);
+}
+async function stopProc(name) {
+  const r = await postJson('/api/process/stop', { name });
+  toast(r.message || '', !r.ok);
+}
+async function viewLogs(name) {
+  currentLogProc = name;
+  $('modal-title').textContent = `节点日志: ${name}`;
+  $('modal-bg').classList.add('open');
+  await refreshModalLogs();
+}
+async function refreshModalLogs() {
+  if (!currentLogProc) return;
+  const r = await fetch(`/api/process/logs?name=${encodeURIComponent(currentLogProc)}&tail=150`).then(x => x.json());
+  $('modal-pre').textContent = (r.logs || []).join('\n') || '(暂无日志输出)';
+}
+function closeModal() { $('modal-bg').classList.remove('open'); }
+
+function applySmPreset(scale, vlin, vang, exp, dz) {
+  $('sm-speed').value = $('sm-speed-r').value = scale;
+  $('sm-vlin').value = $('sm-vlin-r').value = vlin;
+  $('sm-vang').value = $('sm-vang-r').value = vang;
+  $('sm-exp').value = $('sm-exp-r').value = exp;
+  $('sm-dz').value = $('sm-dz-r').value = dz;
+  drawCurve();
+  toast(`已填入预设（${scale}x），点击“应用热生效”下发`, false);
+}
+
+function collectSmParams() {
+  return {
+    speed_scale: num('sm-speed'),
+    max_linear_vel_m_s: num('sm-vlin'),
+    max_angular_vel_rad_s: num('sm-vang'),
+    deadzone: num('sm-dz'),
+    curve_exponent: num('sm-exp'),
+    alpha_up: num('sm-aup'),
+    alpha_down: num('sm-adn'),
+    min_z_m: num('sm-minz'),
+    control_frame: val('sm-frame'),
+    require_deadman: checked('sm-deadman'),
+    watchdog_timeout_ms: num('sm-wd'),
+    axis_signs: axisSigns.map(Number),
+  };
+}
+function collectOrchParams() {
+  return {
+    min_safe_z_m: num('or-minz'),
+    safe_arch_z_m: num('or-arch'),
+    max_linear_vel_m_s: num('or-vlin'),
+    tool_profile: val('or-profile'),
+    tcp_offset_xyz: [num('or-tx'), num('or-ty'), num('or-tz')],
+    enable_safety_height_guard: checked('or-guard'),
+    enable_auto_arch_replan: checked('or-autoarch'),
+  };
+}
+
+async function loadParams(group) {
+  const r = await postJson('/api/params/get', { group });
+  if (!r.ok) { toast(r.message, true); return; }
+  const p = r.params || {};
+  if (group === 'spacemouse') {
+    $('sm-param-src').textContent = r.live ? '实时在线' : 'YAML 默认';
+    const set = (id, v) => { if (v !== undefined && v !== null) { $(id).value = v; if ($(id + '-r')) $(id + '-r').value = v; } };
+    set('sm-speed', p.speed_scale);
+    set('sm-vlin', p.max_linear_vel_m_s);
+    set('sm-vang', p.max_angular_vel_rad_s);
+    set('sm-dz', p.deadzone);
+    set('sm-exp', p.curve_exponent);
+    set('sm-aup', p.alpha_up);
+    set('sm-adn', p.alpha_down);
+    set('sm-minz', p.min_z_m);
+    if (p.control_frame) $('sm-frame').value = p.control_frame;
+    if (typeof p.require_deadman === 'boolean') $('sm-deadman').checked = p.require_deadman;
+    if (p.watchdog_timeout_ms !== undefined) $('sm-wd').value = p.watchdog_timeout_ms;
+    if (Array.isArray(p.axis_signs) && p.axis_signs.length === 6) {
+      axisSigns = p.axis_signs.map(x => x < 0 ? -1 : 1);
+      renderAxisSigns();
+    }
+    drawCurve();
+  } else {
+    $('orch-param-src').textContent = r.live ? '实时在线' : 'YAML 默认';
+    const set = (id, v) => { if (v !== undefined && v !== null) { $(id).value = v; if ($(id + '-r')) $(id + '-r').value = v; } };
+    set('or-minz', p.min_safe_z_m);
+    set('or-arch', p.safe_arch_z_m);
+    set('or-vlin', p.max_linear_vel_m_s);
+    if (p.tool_profile) $('or-profile').value = p.tool_profile;
+    if (Array.isArray(p.tcp_offset_xyz) && p.tcp_offset_xyz.length === 3) {
+      $('or-tx').value = p.tcp_offset_xyz[0];
+      $('or-ty').value = p.tcp_offset_xyz[1];
+      $('or-tz').value = p.tcp_offset_xyz[2];
+    }
+    if (typeof p.enable_safety_height_guard === 'boolean') $('or-guard').checked = p.enable_safety_height_guard;
+    if (typeof p.enable_auto_arch_replan === 'boolean') $('or-autoarch').checked = p.enable_auto_arch_replan;
+    updateHints();
+  }
+  toast(r.message, false);
+}
+
+async function applySmParams() {
+  const r = await postJson('/api/params/set', { group: 'spacemouse', params: collectSmParams() });
+  toast(r.message, !r.ok);
+}
+async function saveSmYaml() {
+  const r = await postJson('/api/params/save_yaml', { group: 'spacemouse', params: collectSmParams() });
+  toast(r.message, !r.ok);
+}
+async function applyOrchParams() {
+  const r = await postJson('/api/params/set', { group: 'orchestrator', params: collectOrchParams() });
+  toast(r.message, !r.ok);
+}
+async function saveOrchYaml() {
+  const r = await postJson('/api/params/save_yaml', { group: 'orchestrator', params: collectOrchParams() });
+  toast(r.message, !r.ok);
+}
+
+async function toolCmd(payload) {
+  const r = await postJson('/api/tool/control', payload);
+  toast(r.message || (r.ok ? 'OK' : '失败'), !r.ok);
+}
+function confirmUnmount() {
+  if (confirm('确认执行【安全卸载】？\n系统将先停工具、切断工具侧 24V 并读回确认断电后再解锁。')) {
+    toolCmd({ target: 'quicklink', action: 'unmount' });
+  }
+}
+
+async function trajRec(payload) {
+  const r = await postJson('/api/trajectory/record', payload);
+  toast(r.message || '', !r.ok);
+}
+async function trajReplay(action) {
+  const dir = val('tr-list');
+  const r = await postJson('/api/trajectory/replay', {
+    action,
+    trajectory_dir: dir,
+    speed_scale: num('tr-spd'),
+  });
+  toast(r.message || '', !r.ok);
+}
+async function recCtrl(start) {
+  const r = await postJson('/api/recorder/control', {
+    start,
+    session_name: val('rec-name'),
+    include_depth: checked('rec-depth'),
+  });
+  toast(r.message || '', !r.ok);
+}
+async function setGravProfile(name) {
+  const r = await postJson('/api/gravity/set_profile', { tool_profile: name, reload_yaml: true });
+  toast(r.message || '', !r.ok);
+}
+
+function toggleLogDrawer() {
+  $('log-body').classList.toggle('collapsed');
+}
+
+function setBadge(id, on, text) {
+  const el = $(id);
+  el.classList.toggle('on', !!on);
+  if (text) el.innerHTML = `<span class="dot"></span>${text}`;
+}
+
+function renderState(s) {
+  const on = s.online || {};
+  setBadge('b-robot', on.robot);
+  setBadge('b-tool', on.tool_manager);
+  setBadge('b-orch', on.orchestrator);
+  setBadge('b-rec', on.data_recorder);
+  setBadge('b-sm', on.spacemouse || on.spacemouse_node);
+  $('b-disk').textContent = `磁盘: ${fmt(s.disk_free_gib, 1)} GiB`;
+
+  const ts = s.tool_state || {};
+  $('b-active-tool').textContent = `工具: ${ts.active_tool_id || '--'}`;
+  $('b-active-tool').classList.toggle('on', !!ts.state_valid);
+  $('ql-status').textContent = `锁紧: ${ts.quicklink_locked ? '已锁' : '未锁'} · 供电: ${ts.quicklink_power_on ? '24V ON' : 'OFF'} · ${ts.state_valid ? '在线' : '离线'}`;
+  $('suc-val').textContent = ts.suction_vacuum_kpa === null ? '-- kPa' : `${fmt(ts.suction_vacuum_kpa, 1)} kPa (${ts.suction_attached ? '已吸附' : '空'})`;
+  $('grp-val').textContent = ts.gripper_position === null ? '-- mm' : `${fmt(ts.gripper_position, 1)} mm (${ts.gripper_grasped ? '夹紧' : '自由'})`;
+  $('scr-val').textContent = ts.screwdriver_running ? 'RUNNING' : 'STOPPED';
+  $('scr-val').style.color = ts.screwdriver_running ? '#22c55e' : '#94a3b8';
+
+  const procs = s.processes || {};
+  Object.keys(procs).forEach(k => {
+    const p = procs[k];
+    const el = $('pm-' + k);
+    if (!el) return;
+    el.textContent = p.running ? `运行中 · pid=${p.pid}` : (p.exit_code !== null ? `已退出 (code=${p.exit_code})` : '未运行');
+    el.style.color = p.running ? '#4ade80' : '#8b9bb0';
+  });
+
+  // Joints & TCP & 6-axis force
+  const rb = s.robot || {};
+  (rb.joints_deg || []).forEach((v, i) => {
+    const el = $('jv-' + i);
+    el.textContent = v === null ? '--' : `${fmt(v, 1)}°`;
+    el.classList.toggle('nan', v === null);
+  });
+  const tp = rb.tcp_pose || {};
+  $('tcp-xyz').textContent = tp.x === null ? 'TCP XYZ: --' : `TCP: (${fmt(tp.x,3)}, ${fmt(tp.y,3)}, ${fmt(tp.z,3)}) m`;
+  for (let i = 0; i < 6; i++) {
+    $('fr-' + i).textContent = fmt((rb.force_raw || [])[i], 3);
+    $('fc-' + i).textContent = fmt((rb.force_comp || [])[i], 3);
+    $('fz-' + i).textContent = fmt((rb.force_zero || [])[i], 3);
+  }
+
+  // SpaceMouse live bars
+  const sm = s.spacemouse || {};
+  const btns = sm.buttons || [];
+  $('sm-btn-led').textContent = btns.length ? `按钮: L=${btns[0]||0} R=${btns[1]||0}` : '按钮: --';
+  (sm.twist || []).forEach((v, i) => {
+    const c = Math.max(-1, Math.min(1, v || 0));
+    const fill = $('bf-' + i);
+    if (c >= 0) {
+      fill.style.left = '50%';
+      fill.style.width = (c * 50) + '%';
+    } else {
+      fill.style.left = (50 + c * 50) + '%';
+      fill.style.width = (-c * 50) + '%';
+    }
+    $('bv-' + i).textContent = fmt(c, 2);
+  });
+
+  // Recorder
+  const rc = s.recorder_status || {};
+  $('rec-meta').textContent = rc.is_recording
+    ? `录制中 · 帧=${rc.synced_frames_written} · 图=${rc.camera_msgs_written} · 丢=${rc.dropped_or_partial_frames}`
+    : `录制状态: ${rc.status_text || 'IDLE'}`;
+  $('rec-path').textContent = `当前目录: ${rc.active_bag_path || '--'}`;
+
+  // Gravity table
+  $('grav-tbody').innerHTML = (s.gravity_profiles || []).map(g =>
+    `<tr>
+      <td>${g.name}</td>
+      <td style="color:${g.calibrated ? '#4ade80' : '#fbbf24'}">${g.calibrated ? '已标定' : '未标定'}</td>
+      <td>${g.calibrated ? fmt(g.residual_force_rms, 3) + ' N' : '--'}</td>
+      <td><button class="sm" onclick="setGravProfile('${g.name}')">切换并重载</button></td>
+    </tr>`
+  ).join('');
+
+  // Trajectories dropdown (update only when changed)
+  const trs = s.trajectories || [];
+  const sig = trs.map(t => t.path + ':' + t.waypoint_count).join('|');
+  if (sig !== lastTrajSig) {
+    lastTrajSig = sig;
+    const prev = $('tr-list').value;
+    $('tr-list').innerHTML = trs.length
+      ? trs.map(t => `<option value="${t.path}">${t.name} (${t.waypoint_count ?? '?'} 点)</option>`).join('')
+      : '<option value="">(暂无已保存轨迹)</option>';
+    if (prev) $('tr-list').value = prev;
+  }
+
+  // Event log
+  const evs = s.events || [];
+  $('log-count').textContent = `${evs.length} 条`;
+  const lb = $('log-body');
+  lb.innerHTML = evs.slice().reverse().map(e =>
+    `<div class="ev-${e.level}">[${e.time}] ${e.message}</div>`
+  ).join('');
+}
+
+function connectSse() {
+  const es = new EventSource('/api/stream');
+  es.onopen = () => setBadge('b-sse', true, '实时已连接');
+  es.onmessage = (ev) => {
+    try { renderState(JSON.parse(ev.data)); } catch (_) {}
+  };
+  es.onerror = () => {
+    setBadge('b-sse', false, '重连中...');
+    es.close();
+    setTimeout(connectSse, 1500);
+  };
+}
+
+initStaticWidgets();
+loadParams('spacemouse');
+loadParams('orchestrator');
+connectSse();
+</script>
+</body>
+</html>
