@@ -1,6 +1,6 @@
 folder_recorder_node:
   ros__parameters:
-    output_root_dir: "~/Desktop/robot_arm/recordings"
+    output_root_dir: "~/Desktop/robot_arm/data_recording"
     min_free_disk_gb: 10.0
     enable_depth: false
     auto_start: false
@@ -20,7 +20,7 @@ folder_recorder_node:
 
 bag_recorder_node:
   ros__parameters:
-    output_root_dir: "~/Desktop/robot_arm/recordings"
+    output_root_dir: "~/Desktop/robot_arm/data_recording"
     min_free_disk_gb: 10.0
     enable_depth: false
     auto_start: false

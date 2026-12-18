@@ -39,7 +39,7 @@ struct GravitySnapshot
 
 struct FolderWriterConfig
 {
-  std::string output_root_dir{"~/Desktop/robot_arm/recordings"};
+  std::string output_root_dir{"~/Desktop/robot_arm/data_recording"};
   double min_free_disk_gb{10.0};
   int jpeg_quality{95};
   int png_compression{1};

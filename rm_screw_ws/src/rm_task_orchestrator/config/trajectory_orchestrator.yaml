@@ -1,0 +1,12 @@
+trajectory_recorder_replayer_node:
+  ros__parameters:
+    output_root_dir: "~/Desktop/robot_arm/trajectories_recording"
+    urdf_path: ""
+    control_rate_hz: 50.0
+    canfd_follow: false
+    max_joint_vel_rad_s: [1.0, 1.0, 1.0, 1.5, 1.5, 1.5]
+    max_joint_acc_rad_s2: [2.0, 2.0, 2.0, 3.0, 3.0, 3.0]
+    max_joint_jerk_rad_s3: [8.0, 8.0, 8.0, 12.0, 12.0, 12.0]
+    max_linear_vel_m_s: 0.06
+    max_linear_acc_m_s2: 0.25
+    max_linear_jerk_m_s3: 1.5

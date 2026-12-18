@@ -1,0 +1,12 @@
+string action
+string session_name
+string waypoint_name
+string role
+string motion_type
+bool stop_at_point
+string tool_action
+---
+bool success
+string trajectory_dir
+int32 waypoint_count
+string message

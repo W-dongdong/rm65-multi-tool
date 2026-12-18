@@ -1,0 +1,6 @@
+string action
+string trajectory_dir
+float64 speed_scale
+---
+bool success
+string message

@@ -1,0 +1,762 @@
+#include "rm_task_orchestrator/scurve_trajectory_planner.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdlib>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <memory>
+#include <sstream>
+
+#include <kdl/frames.hpp>
+#include <kdl/jacobian.hpp>
+#include <kdl/jntarray.hpp>
+#include <kdl_parser/kdl_parser.hpp>
+#include <ruckig/ruckig.hpp>
+#include <yaml-cpp/yaml.h>
+
+namespace fs = std::filesystem;
+
+namespace rm_task_orchestrator
+{
+
+namespace
+{
+
+std::string format_iso_local_now()
+{
+  const auto now = std::chrono::system_clock::now();
+  const std::time_t tt = std::chrono::system_clock::to_time_t(now);
+  std::tm local_tm{};
+  localtime_r(&tt, &local_tm);
+  char buf[64];
+  std::strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%S%z", &local_tm);
+  std::string s(buf);
+  if (s.size() >= 5) {
+    s.insert(s.size() - 2, ":");
+  }
+  return s;
+}
+
+double point_to_segment_distance(
+  const Eigen::Vector3d & p,
+  const Eigen::Vector3d & a,
+  const Eigen::Vector3d & b)
+{
+  const Eigen::Vector3d ab = b - a;
+  const double len2 = ab.squaredNorm();
+  if (len2 < 1e-12) {
+    return (p - a).norm();
+  }
+  const double t = std::clamp((p - a).dot(ab) / len2, 0.0, 1.0);
+  return (p - (a + t * ab)).norm();
+}
+
+}  // namespace
+
+std::string sanitize_folder_name(const std::string & name)
+{
+  std::string out;
+  bool last_underscore = false;
+  for (unsigned char ch : name) {
+    if (std::isalnum(ch) || ch == '-' || ch == '_') {
+      out.push_back(static_cast<char>(ch));
+      last_underscore = false;
+    } else if (!std::isspace(ch) || !out.empty()) {
+      if (!last_underscore && !out.empty()) {
+        out.push_back('_');
+        last_underscore = true;
+      }
+    }
+  }
+  while (!out.empty() && out.front() == '_') {
+    out.erase(out.begin());
+  }
+  while (!out.empty() && out.back() == '_') {
+    out.pop_back();
+  }
+  return out;
+}
+
+std::string expand_user_path(const std::string & path)
+{
+  if (path.empty()) {
+    return ".";
+  }
+  std::string expanded = path;
+  if (path[0] == '~' && (path.size() == 1 || path[1] == '/')) {
+    const char * home = std::getenv("HOME");
+    if (home != nullptr && home[0] != '\0') {
+      expanded = std::string(home) + path.substr(1);
+    }
+  }
+  std::error_code ec;
+  fs::path abs_path = fs::weakly_canonical(fs::path(expanded), ec);
+  if (ec) {
+    return fs::absolute(fs::path(expanded)).lexically_normal().string();
+  }
+  return abs_path.string();
+}
+
+std::string build_flat_trajectory_dir(
+  const std::string & output_root,
+  const std::string & clean_name,
+  std::chrono::system_clock::time_point tp)
+{
+  const std::time_t tt = std::chrono::system_clock::to_time_t(tp);
+  std::tm local_tm{};
+  localtime_r(&tt, &local_tm);
+  char stamp_buf[32];
+  std::strftime(stamp_buf, sizeof(stamp_buf), "%Y-%m-%d_%H-%M-%S", &local_tm);
+
+  std::string folder_name(stamp_buf);
+  if (!clean_name.empty()) {
+    folder_name += "_" + clean_name;
+  }
+
+  fs::path base = fs::path(output_root) / folder_name;
+  if (!fs::exists(base)) {
+    return base.string();
+  }
+
+  const auto ms =
+    std::chrono::duration_cast<std::chrono::milliseconds>(tp.time_since_epoch()).count() % 1000;
+  for (int attempt = 0; attempt < 1000; ++attempt) {
+    std::ostringstream oss;
+    oss << folder_name << "_" << std::setw(3) << std::setfill('0') << ((ms + attempt) % 1000);
+    fs::path candidate = fs::path(output_root) / oss.str();
+    if (!fs::exists(candidate)) {
+      return candidate.string();
+    }
+  }
+  return base.string();
+}
+
+SCurveTrajectoryPlanner::SCurveTrajectoryPlanner(const PlannerLimits & limits)
+: limits_(limits)
+{
+}
+
+bool SCurveTrajectoryPlanner::load_urdf_file(const std::string & urdf_path, std::string & error_out)
+{
+  urdf::Model model;
+  if (!model.initFile(urdf_path)) {
+    error_out = "Failed to parse URDF: " + urdf_path;
+    return false;
+  }
+  KDL::Tree tree;
+  if (!kdl_parser::treeFromUrdfModel(model, tree)) {
+    error_out = "Failed to construct KDL tree from URDF: " + urdf_path;
+    return false;
+  }
+  KDL::Chain chain;
+  if (!tree.getChain(limits_.base_link, limits_.tip_link, chain)) {
+    error_out = "KDL getChain failed from '" + limits_.base_link + "' to '" + limits_.tip_link + "'";
+    return false;
+  }
+  if (chain.getNrOfJoints() != 6) {
+    error_out = "Expected 6 joints, got " + std::to_string(chain.getNrOfJoints());
+    return false;
+  }
+
+  int j_idx = 0;
+  for (unsigned int s = 0; s < chain.getNrOfSegments(); ++s) {
+    const auto & jnt = chain.getSegment(s).getJoint();
+    if (jnt.getType() == KDL::Joint::None) {
+      continue;
+    }
+    auto ujoint = model.getJoint(jnt.getName());
+    if (ujoint && ujoint->limits) {
+      urdf_lower_[static_cast<std::size_t>(j_idx)] = ujoint->limits->lower;
+      urdf_upper_[static_cast<std::size_t>(j_idx)] = ujoint->limits->upper;
+      urdf_max_vel_[static_cast<std::size_t>(j_idx)] =
+        ujoint->limits->velocity > 0.0 ? ujoint->limits->velocity : 3.14;
+    }
+    ++j_idx;
+  }
+
+  chain_ = chain;
+  fk_solver_ = std::make_unique<KDL::ChainFkSolverPos_recursive>(chain_);
+  jac_solver_ = std::make_unique<KDL::ChainJntToJacSolver>(chain_);
+  initialized_ = true;
+  return true;
+}
+
+bool SCurveTrajectoryPlanner::compute_fk(
+  const std::array<double, 6> & q,
+  Eigen::Vector3d & pos_out,
+  Eigen::Quaterniond & quat_out) const
+{
+  if (!initialized_ || !fk_solver_) {
+    return false;
+  }
+  KDL::JntArray q_kdl(6);
+  for (int i = 0; i < 6; ++i) {
+    q_kdl(i) = q[static_cast<std::size_t>(i)];
+  }
+  KDL::Frame frame;
+  if (fk_solver_->JntToCart(q_kdl, frame) < 0) {
+    return false;
+  }
+  pos_out = Eigen::Vector3d(frame.p.x(), frame.p.y(), frame.p.z());
+  Eigen::Matrix3d R;
+  for (int r = 0; r < 3; ++r) {
+    for (int c = 0; c < 3; ++c) {
+      R(r, c) = frame.M(r, c);
+    }
+  }
+  quat_out = Eigen::Quaterniond(R).normalized();
+  return true;
+}
+
+bool SCurveTrajectoryPlanner::compute_jacobian(
+  const std::array<double, 6> & q,
+  Eigen::Matrix<double, 6, 6> & jac_out) const
+{
+  if (!initialized_ || !jac_solver_) {
+    return false;
+  }
+  KDL::JntArray q_kdl(6);
+  for (int i = 0; i < 6; ++i) {
+    q_kdl(i) = q[static_cast<std::size_t>(i)];
+  }
+  KDL::Jacobian jac_kdl(6);
+  if (jac_solver_->JntToJac(q_kdl, jac_kdl) < 0) {
+    return false;
+  }
+  jac_out = jac_kdl.data;
+  return true;
+}
+
+bool SCurveTrajectoryPlanner::plan_point_to_point(
+  const std::array<double, 6> & q_start,
+  const std::array<double, 6> & q_end,
+  double dt_s,
+  double speed_scale,
+  PlannedTrajectory & traj_out,
+  std::string & error_out) const
+{
+  TaughtWaypoint w0;
+  w0.name = "start";
+  w0.role = "start";
+  w0.motion_type = "joint_scurve";
+  w0.stop_at_point = true;
+  w0.q = q_start;
+  if (initialized_) {
+    compute_fk(q_start, w0.pos, w0.quat);
+  }
+
+  TaughtWaypoint w1;
+  w1.name = "end";
+  w1.role = "end";
+  w1.motion_type = "joint_scurve";
+  w1.stop_at_point = true;
+  w1.q = q_end;
+  if (initialized_) {
+    compute_fk(q_end, w1.pos, w1.quat);
+  }
+
+  return plan_trajectory({w0, w1}, dt_s, speed_scale, traj_out, error_out);
+}
+
+bool SCurveTrajectoryPlanner::plan_trajectory(
+  const std::vector<TaughtWaypoint> & waypoints,
+  double dt_s,
+  double speed_scale,
+  PlannedTrajectory & traj_out,
+  std::string & error_out) const
+{
+  if (!initialized_) {
+    error_out = "Planner URDF not loaded";
+    return false;
+  }
+  if (waypoints.size() < 2) {
+    error_out = "Need at least 2 waypoints (start and end)";
+    return false;
+  }
+  if (dt_s <= 0.0) {
+    error_out = "dt_s must be positive";
+    return false;
+  }
+  const double scale = std::clamp(speed_scale, 0.05, 1.0);
+
+  std::array<double, 6> v_max{};
+  std::array<double, 6> a_max{};
+  std::array<double, 6> j_max{};
+  for (std::size_t j = 0; j < 6; ++j) {
+    v_max[j] = std::min(limits_.max_joint_vel[j], urdf_max_vel_[j]) * scale;
+    a_max[j] = limits_.max_joint_acc[j] * scale;
+    j_max[j] = limits_.max_joint_jerk[j] * scale;
+  }
+
+  std::vector<TaughtWaypoint> wps = waypoints;
+  for (std::size_t k = 0; k < wps.size(); ++k) {
+    for (std::size_t j = 0; j < 6; ++j) {
+      if (wps[k].q[j] < urdf_lower_[j] + limits_.joint_limit_margin_rad ||
+          wps[k].q[j] > urdf_upper_[j] - limits_.joint_limit_margin_rad)
+      {
+        error_out = "Waypoint " + std::to_string(k) + " joint " + std::to_string(j + 1) +
+                    " violates URDF joint limit margin";
+        return false;
+      }
+    }
+    compute_fk(wps[k].q, wps[k].pos, wps[k].quat);
+  }
+
+  // Compute smooth non-zero via velocities for joint_scurve intermediate checkpoints
+  const std::size_t n_wp = wps.size();
+  std::vector<std::array<double, 6>> via_vel(n_wp, std::array<double, 6>{});
+  for (std::size_t k = 1; k + 1 < n_wp; ++k) {
+    if (wps[k].stop_at_point ||
+        wps[k].motion_type == "linear_scurve" ||
+        wps[k + 1].motion_type == "linear_scurve")
+    {
+      continue;
+    }
+
+    double t_prev = 0.2;
+    double t_next = 0.2;
+    for (std::size_t j = 0; j < 6; ++j) {
+      t_prev = std::max(t_prev, std::abs(wps[k].q[j] - wps[k - 1].q[j]) / (0.6 * v_max[j]));
+      t_next = std::max(t_next, std::abs(wps[k + 1].q[j] - wps[k].q[j]) / (0.6 * v_max[j]));
+    }
+    for (std::size_t j = 0; j < 6; ++j) {
+      const double d_prev = wps[k].q[j] - wps[k - 1].q[j];
+      const double d_next = wps[k + 1].q[j] - wps[k].q[j];
+      if (d_prev * d_next > 1e-12) {
+        const double v_chord = (d_prev + d_next) / (t_prev + t_next);
+        const double d_min = std::min(std::abs(d_prev), std::abs(d_next));
+        const double v_cap = std::min(0.55 * v_max[j], std::sqrt(0.8 * a_max[j] * d_min));
+        via_vel[k][j] = std::copysign(std::min(std::abs(v_chord), v_cap), d_prev);
+      }
+    }
+  }
+
+  traj_out = PlannedTrajectory{};
+  traj_out.dt_s = dt_s;
+  traj_out.waypoints = wps;
+  traj_out.metrics.all_axes_time_synced = true;
+
+  // Emit t = 0 sample
+  TrajectorySample s0;
+  s0.step = 0;
+  s0.t_s = 0.0;
+  s0.q = wps[0].q;
+  s0.pos = wps[0].pos;
+  s0.segment_idx = 0;
+  s0.motion_type = wps[1].motion_type;
+  traj_out.samples.push_back(s0);
+
+  double t_cursor = 0.0;
+  int step_counter = 0;
+  std::vector<double> checkpoint_min_err(n_wp, 1e9);
+  checkpoint_min_err[0] = 0.0;
+
+  ruckig::Ruckig<6> otg6(dt_s);
+  ruckig::Ruckig<1> otg1(dt_s);
+
+  for (std::size_t seg = 0; seg + 1 < n_wp; ++seg) {
+    const auto & wp_a = wps[seg];
+    const auto & wp_b = wps[seg + 1];
+    const std::string seg_type = wp_b.motion_type.empty() ? "joint_scurve" : wp_b.motion_type;
+
+    if (seg_type == "linear_scurve") {
+      const double dist = (wp_b.pos - wp_a.pos).norm();
+      const double rot_angle =
+        std::abs(Eigen::AngleAxisd(wp_b.quat * wp_a.quat.inverse()).angle());
+      const double path_len = (dist > 1e-6) ? dist : std::max(rot_angle * 0.2, 1e-4);
+
+      ruckig::InputParameter<1> inp1;
+      inp1.synchronization = ruckig::Synchronization::Time;
+      inp1.current_position = {0.0};
+      inp1.current_velocity = {0.0};
+      inp1.current_acceleration = {0.0};
+      inp1.target_position = {path_len};
+      inp1.target_velocity = {0.0};
+      inp1.target_acceleration = {0.0};
+      inp1.max_velocity = {limits_.max_linear_vel_m_s * scale};
+      inp1.max_acceleration = {limits_.max_linear_acc_m_s2 * scale};
+      inp1.max_jerk = {limits_.max_linear_jerk_m_s3 * scale};
+
+      ruckig::Trajectory<1> traj1;
+      const auto rres = otg1.calculate(inp1, traj1);
+      if (rres != ruckig::Result::Working && rres != ruckig::Result::Finished) {
+        error_out = "Ruckig<1> linear S-curve failed on segment " + std::to_string(seg);
+        return false;
+      }
+
+      const double seg_dur = traj1.get_duration();
+      const int n_steps = std::max(1, static_cast<int>(std::ceil(seg_dur / dt_s - 1e-9)));
+      std::array<double, 6> q_iter = traj_out.samples.back().q;
+
+      for (int st = 1; st <= n_steps; ++st) {
+        const double tau = std::min(static_cast<double>(st) * dt_s, seg_dur);
+        std::array<double, 1> s_pos{};
+        std::array<double, 1> s_vel{};
+        std::array<double, 1> s_acc{};
+        traj1.at_time(tau, s_pos, s_vel, s_acc);
+
+        const double alpha = std::clamp(s_pos[0] / path_len, 0.0, 1.0);
+        const Eigen::Vector3d p_des = (1.0 - alpha) * wp_a.pos + alpha * wp_b.pos;
+        const Eigen::Quaterniond quat_des = wp_a.quat.slerp(alpha, wp_b.quat).normalized();
+
+        for (int it = 0; it < 4; ++it) {
+          Eigen::Vector3d p_fk;
+          Eigen::Quaterniond q_fk;
+          compute_fk(q_iter, p_fk, q_fk);
+          const Eigen::Vector3d dp = p_des - p_fk;
+          const Eigen::Matrix3d dR = quat_des.toRotationMatrix() * q_fk.toRotationMatrix().transpose();
+          const Eigen::AngleAxisd aa(dR);
+          Eigen::Matrix<double, 6, 1> err6;
+          err6.head<3>() = dp;
+          err6.tail<3>() = aa.angle() * aa.axis();
+          if (err6.norm() < 1e-7) {
+            break;
+          }
+          Eigen::Matrix<double, 6, 6> J;
+          compute_jacobian(q_iter, J);
+          const Eigen::Matrix<double, 6, 1> dq = J.fullPivLu().solve(err6);
+          for (std::size_t j = 0; j < 6; ++j) {
+            q_iter[j] = std::clamp(
+              q_iter[j] + dq(static_cast<int>(j)),
+              urdf_lower_[j] + limits_.joint_limit_margin_rad,
+              urdf_upper_[j] - limits_.joint_limit_margin_rad);
+          }
+        }
+
+        Eigen::Vector3d p_real;
+        Eigen::Quaterniond q_real;
+        compute_fk(q_iter, p_real, q_real);
+        const double lat_mm = point_to_segment_distance(p_real, wp_a.pos, wp_b.pos) * 1000.0;
+        const double rot_err_deg =
+          std::abs(Eigen::AngleAxisd(q_real.toRotationMatrix() * quat_des.toRotationMatrix().transpose()).angle()) *
+          180.0 / M_PI;
+        traj_out.metrics.max_linear_lateral_err_mm =
+          std::max(traj_out.metrics.max_linear_lateral_err_mm, lat_mm);
+        traj_out.metrics.max_linear_rot_err_deg =
+          std::max(traj_out.metrics.max_linear_rot_err_deg, rot_err_deg);
+
+        const auto & prev_samp = traj_out.samples.back();
+        TrajectorySample samp;
+        samp.step = ++step_counter;
+        samp.t_s = t_cursor + tau;
+        samp.q = q_iter;
+        samp.pos = p_real;
+        samp.segment_idx = static_cast<int>(seg);
+        samp.motion_type = "linear_scurve";
+        for (std::size_t j = 0; j < 6; ++j) {
+          samp.qd[j] = (samp.q[j] - prev_samp.q[j]) / dt_s;
+          samp.qdd[j] = (samp.qd[j] - prev_samp.qd[j]) / dt_s;
+          samp.jerk[j] = (samp.qdd[j] - prev_samp.qdd[j]) / dt_s;
+        }
+        if (st == n_steps) {
+          samp.qd.fill(0.0);
+          samp.qdd.fill(0.0);
+        }
+        traj_out.samples.push_back(samp);
+      }
+      t_cursor += seg_dur;
+    } else {
+      ruckig::InputParameter<6> inp6;
+      inp6.synchronization = ruckig::Synchronization::Time;
+      inp6.current_position = traj_out.samples.back().q;
+      inp6.current_velocity = via_vel[seg];
+      inp6.current_acceleration = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+      inp6.target_position = wp_b.q;
+      inp6.target_velocity = via_vel[seg + 1];
+      inp6.target_acceleration = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+      inp6.max_velocity = v_max;
+      inp6.max_acceleration = a_max;
+      inp6.max_jerk = j_max;
+
+      ruckig::Trajectory<6> traj6;
+      const auto rres = otg6.calculate(inp6, traj6);
+      if (rres != ruckig::Result::Working && rres != ruckig::Result::Finished) {
+        error_out = "Ruckig<6> S-curve calculation failed on segment " + std::to_string(seg) +
+                    " (code=" + std::to_string(static_cast<int>(rres)) + ")";
+        return false;
+      }
+
+      const double seg_dur = traj6.get_duration();
+      if (seg_dur > 0.25 &&
+          std::all_of(via_vel[seg].begin(), via_vel[seg].end(), [](double v) { return std::abs(v) < 1e-9; }) &&
+          std::all_of(via_vel[seg + 1].begin(), via_vel[seg + 1].end(), [](double v) { return std::abs(v) < 1e-9; }))
+      {
+        std::array<double, 6> p85{}, v85{}, a85{};
+        traj6.at_time(0.85 * seg_dur, p85, v85, a85);
+        for (std::size_t j = 0; j < 6; ++j) {
+          if (std::abs(wp_b.q[j] - inp6.current_position[j]) > 0.03) {
+            if (std::abs(p85[j] - wp_b.q[j]) < 1e-5) {
+              traj_out.metrics.all_axes_time_synced = false;
+            }
+          }
+        }
+      }
+
+      const int n_steps = std::max(1, static_cast<int>(std::ceil(seg_dur / dt_s - 1e-9)));
+      for (int st = 1; st <= n_steps; ++st) {
+        const double tau = std::min(static_cast<double>(st) * dt_s, seg_dur);
+        std::array<double, 6> pos_j{}, vel_j{}, acc_j{};
+        traj6.at_time(tau, pos_j, vel_j, acc_j);
+
+        const auto & prev_samp = traj_out.samples.back();
+        TrajectorySample samp;
+        samp.step = ++step_counter;
+        samp.t_s = t_cursor + tau;
+        samp.q = pos_j;
+        samp.qd = vel_j;
+        samp.qdd = acc_j;
+        for (std::size_t j = 0; j < 6; ++j) {
+          samp.jerk[j] = (samp.qdd[j] - prev_samp.qdd[j]) / dt_s;
+        }
+        Eigen::Quaterniond q_dummy;
+        compute_fk(samp.q, samp.pos, q_dummy);
+        samp.segment_idx = static_cast<int>(seg);
+        samp.motion_type = "joint_scurve";
+        traj_out.samples.push_back(samp);
+      }
+      t_cursor += seg_dur;
+    }
+
+    // Measure checkpoint arrival error at segment end
+    double end_err = 0.0;
+    const auto & last_q = traj_out.samples.back().q;
+    for (std::size_t j = 0; j < 6; ++j) {
+      end_err = std::max(end_err, std::abs(last_q[j] - wp_b.q[j]));
+    }
+    checkpoint_min_err[seg + 1] = std::min(checkpoint_min_err[seg + 1], end_err);
+  }
+
+  // Aggregate quality metrics
+  traj_out.metrics.duration_sec = t_cursor;
+  traj_out.metrics.num_samples = static_cast<int>(traj_out.samples.size());
+  for (const auto & s : traj_out.samples) {
+    for (std::size_t j = 0; j < 6; ++j) {
+      traj_out.metrics.max_abs_vel[j] = std::max(traj_out.metrics.max_abs_vel[j], std::abs(s.qd[j]));
+      traj_out.metrics.max_abs_acc[j] = std::max(traj_out.metrics.max_abs_acc[j], std::abs(s.qdd[j]));
+      traj_out.metrics.max_abs_jerk[j] = std::max(traj_out.metrics.max_abs_jerk[j], std::abs(s.jerk[j]));
+    }
+  }
+  const auto & final_s = traj_out.samples.back();
+  const auto & target_q = wps.back().q;
+  double f_pos_err = 0.0;
+  double f_vel_norm = 0.0;
+  double f_acc_norm = 0.0;
+  for (std::size_t j = 0; j < 6; ++j) {
+    f_pos_err = std::max(f_pos_err, std::abs(final_s.q[j] - target_q[j]));
+    f_vel_norm += final_s.qd[j] * final_s.qd[j];
+    f_acc_norm += final_s.qdd[j] * final_s.qdd[j];
+  }
+  traj_out.metrics.final_pos_err_rad = f_pos_err;
+  traj_out.metrics.final_vel_norm = std::sqrt(f_vel_norm);
+  traj_out.metrics.final_acc_norm = std::sqrt(f_acc_norm);
+  for (std::size_t k = 1; k + 1 < n_wp; ++k) {
+    traj_out.metrics.max_checkpoint_err_rad =
+      std::max(traj_out.metrics.max_checkpoint_err_rad, checkpoint_min_err[k]);
+  }
+  return true;
+}
+
+std::vector<GridHoleTarget> SCurveTrajectoryPlanner::generate_grid_holes(
+  const Eigen::Vector3d & p_origin,
+  const Eigen::Vector3d & p_col_end,
+  const Eigen::Vector3d & p_row_end,
+  const Eigen::Quaterniond & quat,
+  int rows,
+  int cols,
+  double approach_z_offset_m)
+{
+  std::vector<GridHoleTarget> holes;
+  if (rows <= 0 || cols <= 0) {
+    return holes;
+  }
+  const Eigen::Vector3d col_step =
+    (cols > 1) ? Eigen::Vector3d((p_col_end - p_origin) / static_cast<double>(cols - 1)) : Eigen::Vector3d::Zero();
+  const Eigen::Vector3d row_step =
+    (rows > 1) ? Eigen::Vector3d((p_row_end - p_origin) / static_cast<double>(rows - 1)) : Eigen::Vector3d::Zero();
+  const Eigen::Quaterniond q_norm = quat.normalized();
+
+  for (int r = 0; r < rows; ++r) {
+    for (int c = 0; c < cols; ++c) {
+      GridHoleTarget h;
+      h.row = r;
+      h.col = c;
+      h.hole_pos = p_origin + static_cast<double>(r) * row_step + static_cast<double>(c) * col_step;
+      h.approach_pos = h.hole_pos + Eigen::Vector3d(0.0, 0.0, approach_z_offset_m);
+      h.quat = q_norm;
+      holes.push_back(h);
+    }
+  }
+  return holes;
+}
+
+bool SCurveTrajectoryPlanner::save_flat_trajectory_folder(
+  const std::string & dir_path,
+  const std::string & session_name,
+  const PlannedTrajectory & traj,
+  std::string & error_out)
+{
+  std::error_code ec;
+  fs::create_directories(dir_path, ec);
+  if (ec) {
+    error_out = "Failed to create trajectory dir '" + dir_path + "': " + ec.message();
+    return false;
+  }
+
+  const fs::path root(dir_path);
+
+  // 1. waypoints_data.csv
+  {
+    std::ofstream ofs(root / "waypoints_data.csv", std::ios::out | std::ios::trunc);
+    if (!ofs.is_open()) {
+      error_out = "Failed to open waypoints_data.csv";
+      return false;
+    }
+    ofs << "idx,name,role,motion_type,stop_at_point,"
+           "j1_rad,j2_rad,j3_rad,j4_rad,j5_rad,j6_rad,"
+           "x_m,y_m,z_m,qx,qy,qz,qw,tool_action\n";
+    ofs << std::setprecision(9);
+    for (std::size_t i = 0; i < traj.waypoints.size(); ++i) {
+      const auto & w = traj.waypoints[i];
+      ofs << i << ',' << w.name << ',' << w.role << ',' << w.motion_type << ','
+          << (w.stop_at_point ? 1 : 0);
+      for (std::size_t j = 0; j < 6; ++j) {
+        ofs << ',' << w.q[j];
+      }
+      ofs << ',' << w.pos.x() << ',' << w.pos.y() << ',' << w.pos.z()
+          << ',' << w.quat.x() << ',' << w.quat.y() << ',' << w.quat.z() << ',' << w.quat.w()
+          << ',' << w.tool_action << '\n';
+    }
+    ofs.flush();
+  }
+
+  // 2. planned_trajectory_data.csv
+  {
+    std::ofstream ofs(root / "planned_trajectory_data.csv", std::ios::out | std::ios::trunc);
+    if (!ofs.is_open()) {
+      error_out = "Failed to open planned_trajectory_data.csv";
+      return false;
+    }
+    ofs << "step,t_s,"
+           "j1_rad,j2_rad,j3_rad,j4_rad,j5_rad,j6_rad,"
+           "qd1_rad_s,qd2_rad_s,qd3_rad_s,qd4_rad_s,qd5_rad_s,qd6_rad_s,"
+           "qdd1_rad_s2,qdd2_rad_s2,qdd3_rad_s2,qdd4_rad_s2,qdd5_rad_s2,qdd6_rad_s2,"
+           "jerk1_rad_s3,jerk2_rad_s3,jerk3_rad_s3,jerk4_rad_s3,jerk5_rad_s3,jerk6_rad_s3,"
+           "x_m,y_m,z_m,segment_idx,motion_type\n";
+    ofs << std::setprecision(9);
+    for (const auto & s : traj.samples) {
+      ofs << s.step << ',' << s.t_s;
+      for (std::size_t j = 0; j < 6; ++j) ofs << ',' << s.q[j];
+      for (std::size_t j = 0; j < 6; ++j) ofs << ',' << s.qd[j];
+      for (std::size_t j = 0; j < 6; ++j) ofs << ',' << s.qdd[j];
+      for (std::size_t j = 0; j < 6; ++j) ofs << ',' << s.jerk[j];
+      ofs << ',' << s.pos.x() << ',' << s.pos.y() << ',' << s.pos.z()
+          << ',' << s.segment_idx << ',' << s.motion_type << '\n';
+    }
+    ofs.flush();
+  }
+
+  // 3. trajectory_meta.yaml
+  {
+    YAML::Emitter out;
+    out << YAML::BeginMap;
+    out << YAML::Key << "session_name" << YAML::Value << session_name;
+    out << YAML::Key << "trajectory_dir" << YAML::Value << dir_path;
+    out << YAML::Key << "planner" << YAML::Value << "ruckig_scurve_joint_space";
+    out << YAML::Key << "created_at_iso" << YAML::Value << format_iso_local_now();
+    out << YAML::Key << "dt_s" << YAML::Value << traj.dt_s;
+    out << YAML::Key << "waypoint_count" << YAML::Value << traj.waypoints.size();
+    out << YAML::Key << "duration_sec" << YAML::Value << traj.metrics.duration_sec;
+    out << YAML::Key << "num_samples" << YAML::Value << traj.metrics.num_samples;
+    out << YAML::Key << "all_axes_time_synced" << YAML::Value << traj.metrics.all_axes_time_synced;
+    out << YAML::Key << "final_pos_err_rad" << YAML::Value << traj.metrics.final_pos_err_rad;
+    out << YAML::Key << "max_checkpoint_err_rad" << YAML::Value << traj.metrics.max_checkpoint_err_rad;
+    out << YAML::Key << "max_linear_lateral_err_mm" << YAML::Value << traj.metrics.max_linear_lateral_err_mm;
+    out << YAML::Key << "max_abs_vel" << YAML::Value << YAML::Flow
+        << std::vector<double>(traj.metrics.max_abs_vel.begin(), traj.metrics.max_abs_vel.end());
+    out << YAML::Key << "max_abs_acc" << YAML::Value << YAML::Flow
+        << std::vector<double>(traj.metrics.max_abs_acc.begin(), traj.metrics.max_abs_acc.end());
+    out << YAML::Key << "max_abs_jerk" << YAML::Value << YAML::Flow
+        << std::vector<double>(traj.metrics.max_abs_jerk.begin(), traj.metrics.max_abs_jerk.end());
+    out << YAML::EndMap;
+
+    std::ofstream ofs(root / "trajectory_meta.yaml", std::ios::out | std::ios::trunc);
+    if (!ofs.is_open()) {
+      error_out = "Failed to open trajectory_meta.yaml";
+      return false;
+    }
+    ofs << out.c_str() << '\n';
+    ofs.flush();
+  }
+
+  return true;
+}
+
+bool SCurveTrajectoryPlanner::load_flat_trajectory_folder(
+  const std::string & dir_path,
+  PlannedTrajectory & traj_out,
+  std::string & error_out)
+{
+  const fs::path root(expand_user_path(dir_path));
+  const fs::path traj_csv = root / "planned_trajectory_data.csv";
+  if (!fs::is_regular_file(traj_csv)) {
+    error_out = "Missing planned_trajectory_data.csv in " + root.string();
+    return false;
+  }
+
+  traj_out = PlannedTrajectory{};
+  const fs::path meta_yaml = root / "trajectory_meta.yaml";
+  if (fs::is_regular_file(meta_yaml)) {
+    try {
+      YAML::Node m = YAML::LoadFile(meta_yaml.string());
+      traj_out.dt_s = m["dt_s"].as<double>(0.02);
+    } catch (const std::exception &) {
+      traj_out.dt_s = 0.02;
+    }
+  }
+
+  std::ifstream ifs(traj_csv);
+  std::string line;
+  if (!std::getline(ifs, line)) {
+    error_out = "Empty planned_trajectory_data.csv";
+    return false;
+  }
+  while (std::getline(ifs, line)) {
+    if (line.empty()) {
+      continue;
+    }
+    std::stringstream ss(line);
+    std::string tok;
+    std::vector<std::string> cols;
+    while (std::getline(ss, tok, ',')) {
+      cols.push_back(tok);
+    }
+    if (cols.size() < 31) {
+      continue;
+    }
+    TrajectorySample s;
+    s.step = std::stoi(cols[0]);
+    s.t_s = std::stod(cols[1]);
+    for (std::size_t j = 0; j < 6; ++j) s.q[j] = std::stod(cols[2 + j]);
+    for (std::size_t j = 0; j < 6; ++j) s.qd[j] = std::stod(cols[8 + j]);
+    for (std::size_t j = 0; j < 6; ++j) s.qdd[j] = std::stod(cols[14 + j]);
+    for (std::size_t j = 0; j < 6; ++j) s.jerk[j] = std::stod(cols[20 + j]);
+    s.pos = Eigen::Vector3d(std::stod(cols[26]), std::stod(cols[27]), std::stod(cols[28]));
+    s.segment_idx = std::stoi(cols[29]);
+    s.motion_type = cols[30];
+    traj_out.samples.push_back(std::move(s));
+  }
+
+  if (traj_out.samples.empty()) {
+    error_out = "No trajectory samples parsed from " + traj_csv.string();
+    return false;
+  }
+  traj_out.metrics.num_samples = static_cast<int>(traj_out.samples.size());
+  traj_out.metrics.duration_sec = traj_out.samples.back().t_s;
+  return true;
+}
+
+}  // namespace rm_task_orchestrator

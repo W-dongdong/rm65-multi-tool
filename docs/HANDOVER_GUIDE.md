@@ -161,7 +161,7 @@ colcon build --packages-select rm_screw_interfaces rm_data_recorder --parallel-w
 colcon test --packages-select rm_data_recorder --event-handlers console_direct+
 colcon test-result --verbose
 
-# 3. 无硬件运行 10 工况集成测试（使用临时目录，不污染 recordings/）
+# 3. 无硬件运行 10 工况集成测试（使用临时目录，不污染 data_recording/）
 python3 ~/Desktop/robot_arm/rm_screw_ws/src/rm_data_recorder/test/test_integration_folder_record.py
 # （如需验证旧版 MCAP 模式：test_integration_mock_record.py，启动传 recorder_mode:=mcap）
 

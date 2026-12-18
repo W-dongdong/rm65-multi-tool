@@ -31,7 +31,7 @@ class BagRecorderNode(Node):
     def __init__(self) -> None:
         super().__init__("bag_recorder_node")
 
-        self.declare_parameter("output_root_dir", "~/Desktop/robot_arm/recordings")
+        self.declare_parameter("output_root_dir", "~/Desktop/robot_arm/data_recording")
         self.declare_parameter("min_free_disk_gb", 10.0)
         self.declare_parameter("enable_depth", False)
         self.declare_parameter("auto_start", False)

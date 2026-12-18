@@ -184,7 +184,7 @@ def generate_launch_description():
             DeclareLaunchArgument("png_compression", default_value="1"),
             DeclareLaunchArgument("mcap_preset_profile", default_value="fastwrite"),
             DeclareLaunchArgument("max_bag_size_mb", default_value="1024"),
-            DeclareLaunchArgument("output_root_dir", default_value="~/Desktop/robot_arm/recordings"),
+            DeclareLaunchArgument("output_root_dir", default_value="~/Desktop/robot_arm/data_recording"),
             OpaqueFunction(function=_build_launch_actions),
         ]
     )

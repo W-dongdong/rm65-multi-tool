@@ -12,7 +12,7 @@
 
 - **独立订阅与统一时间戳**：分别订阅 `rm_driver` 12 路话题、`/tool_manager/state`、`/spacenav/twist`、`/spacenav/joy` 及双相机 `color`/`aligned_depth_to_color`/`camera_info`；每条回调入口立即记录 `recv_wall_ns`（系统挂钟 ns）和 `recv_mono_ns`（单调时钟 ns），自带 `header` 的话题同时保留 `header_stamp_ns`。
 - **按年/月/24小时制目录 + 惰性分类子文件夹**：
-  - 会话目录：`~/Desktop/robot_arm/recordings/YYYY-MM-DD_HH-MM-SS[_session_name]/`
+  - 会话目录：`~/Desktop/robot_arm/data_recording/YYYY-MM-DD_HH-MM-SS[_session_name]/`
   - 仅对实际收到消息的话题扁平创建 `*_data.csv`（仅图像序列建子目录）：
     - `joint_states_data.csv`、`joint_speed_data.csv`、`end_effector_pose_data.csv`
     - `six_force_raw_data.csv`、`six_force_zero_data.csv`、`force_coordinate_data.csv`
@@ -263,9 +263,9 @@ with recorder.record_session("screw_task_01", include_depth=False) as bag_path:
 
 ## 6. 录包存储结构与离线 SLERP 对齐接口规范
 
-每次录制生成独立文件夹（默认位于 `~/Desktop/robot_arm/recordings/`）：
+每次录制生成独立文件夹（默认位于 `~/Desktop/robot_arm/data_recording/`）：
 ```text
-~/Desktop/robot_arm/recordings/20261208_034118_screw_demo_01/
+~/Desktop/robot_arm/data_recording/20261208_034118_screw_demo_01/
 ├── session_meta.yaml   # 起止时间、时长、总帧数、timing_over_threshold 帧数、MCAP 预设与分卷大小、话题清单
 └── mcap_bag/
     ├── metadata.yaml

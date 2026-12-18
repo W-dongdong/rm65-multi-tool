@@ -5,6 +5,7 @@ rm_screw_ws/log/
 
 # Recorded sensor/bag data
 recordings/
+data_recording/
 *.mcap
 *.db3
 

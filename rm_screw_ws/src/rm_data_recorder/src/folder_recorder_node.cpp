@@ -173,7 +173,7 @@ public:
   FolderRecorderNode()
   : Node("folder_recorder_node")
   {
-    this->declare_parameter<std::string>("output_root_dir", "~/Desktop/robot_arm/recordings");
+    this->declare_parameter<std::string>("output_root_dir", "~/Desktop/robot_arm/data_recording");
     this->declare_parameter<double>("min_free_disk_gb", 10.0);
     this->declare_parameter<bool>("enable_depth", false);
     this->declare_parameter<bool>("auto_start", false);
