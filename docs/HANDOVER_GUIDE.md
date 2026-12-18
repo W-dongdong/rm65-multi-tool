@@ -143,8 +143,9 @@
 ### 5.3 后续待开发的 3 个 ROS 2 功能包 + Gazebo
 1. **`rm_tool_manager`**：封装 `rm_driver` 的末端 Modbus-RTU 读写话题，内部加 **RS485 总线互斥锁**，实现 **5 步严禁带电热插拔状态机**，发布 `/tool_manager/state`（`ToolSystemState.msg` 已在 `rm_screw_interfaces` 预留）。
 2. **`rm_spacemouse_teleop`**：**已完成（待真机手感微调）**——C++ KDL `rm_65_6f.urdf` 雅可比速度解算 → `/rm_driver/movej_canfd_cmd`（弧度，亦支持切 `movep_canfd`），含统一比例限位停机（不扯偏其他轴）、无万向锁、150ms 看门狗、使能键、Z 轴桌面软限位与一键采点。
-3. **`rm_task_orchestrator`**：轨迹重播状态机 + 12 孔阵列自动推算 + 集成 `DataRecorderClient` 同步录包 + 顶层 `bringup.launch.py`。
-4. **Gazebo 仿真与三维模型**：汇总机械侧工装模型与 `rm_models` / `realsense2_description`；在向用户确认安装 Gazebo Fortress 依赖后，跑通仿真演示与离线 `BaseBagExporter` 实现。
+3. **`rm_task_orchestrator`**：轨迹重播状态机 + 12 孔阵列自动推算 + 集成 `DataRecorderClient` 同步录包 + 顶层 `bringup.launch.py`。**已补充安全约束需求（待实现）**：规划与校验必须计入当前安装工具的 **末端长度偏置 `tcp_offset_xyz`**（按 4 套 `tool_profile`：`empty_quicklink` / `suction_evs01` / `gripper_90d` / `screwdriver` 分别配置，不可只算到 `Link6` 法兰），检查全连杆及工具尖端的桌面最低安全高度 **`min_safe_z_m`**；若起止点合法但中段弧线低于安全高度，自动插入安全高空门形过渡点（`safe_arch_z_m`）重新规划，若起止点本身违规低于桌面则直接拦截报错。
+4. **Gazebo 仿真与三维模型**：汇总机械侧工装模型（如 `Master.STEP`）与 `rm_models` / `realsense2_description`；在向用户确认安装 Gazebo Fortress 依赖后，跑通仿真演示与离线 `BaseBagExporter` 实现。
+5. **后期调参与服务启停 UI（新增规划需求）**：开发独立控制面板 UI，集中负责各模块服务启动/停止（`rm_data_recorder`、`rm_task_orchestrator`、`rm_spacemouse_teleop`、`rm_tool_manager`）与实时动态调参——重点包含**安全高度参数在线调节（`min_safe_z_m` 最低禁止下探高度、`safe_arch_z_m` 自动门形抬升高度）**、4 套末端工具长度 `tcp_offset_xyz` 与运动速度倍率。
 
 ---
 
