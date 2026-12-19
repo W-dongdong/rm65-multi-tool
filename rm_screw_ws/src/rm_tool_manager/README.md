@@ -6,3 +6,5 @@ ROS 2 Humble C++17 RS485 Modbus-RTU multi-tool & quick-change manager for RM65-6
 - Telemetry Topic: `/tool_manager/state` (`rm_screw_interfaces/msg/ToolSystemState`)
 
 See `docs/rm_tool_manager_and_hardware_guide.md` for full wiring, Modbus protocol tables, and safety rules.
+
+Screwdriver Jetson ↔ ESP32 two-side control protocol and timing: [jetson_screw_proto.md](./jetson_screw_proto.md).

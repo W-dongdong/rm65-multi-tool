@@ -71,7 +71,7 @@ install(DIRECTORY config launch
   DESTINATION share/${PROJECT_NAME}
 )
 
-install(FILES README.md
+install(FILES README.md jetson_screw_proto.md
   DESTINATION share/${PROJECT_NAME}
 )
 
