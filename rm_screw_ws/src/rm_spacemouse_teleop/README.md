@@ -15,15 +15,28 @@ RM65-6F 的 3Dconnexion SpaceMouse Compact 6 自由度末端遥操作功能包�
 ## 常用命令
 
 ```bash
-# 按需启动 SpaceMouse 后台驱动（默认禁止开机自启）
-sudo systemctl start spacenavd
-
 source /opt/ros/humble/setup.bash
 source ~/Desktop/robot_arm/rm_screw_ws/install/setup.bash
 
-# 启动遥操作（base 或 tool 坐标系）
+# 启动遥操作（base 或 tool 坐标系）；launch 会先自动拉起 spacenavd（如尚未运行）
 ros2 launch rm_spacemouse_teleop spacemouse_teleop.launch.py control_frame:=base
 
-# 用完可停掉 spacenavd
+# 如需禁止 launch 自动启动 spacenavd（例如已手动启动）
+ros2 launch rm_spacemouse_teleop spacemouse_teleop.launch.py enable_spacenavd:=false
+
+# 用完可停掉 spacenavd（spacenavd 仍保持禁止开机自启）
 sudo systemctl stop spacenavd
 ```
+
+## spacenavd 自动启动的免密配置（一次性）
+
+`spacenavd` 需要 root 权限读取 `/dev/input/event*`，launch 以普通用户运行时通过 `sudo -n systemctl start spacenavd` 拉起（`spacenavd` 会自动扫描设备，无需固定 `event` 编号）。在 Jetson 上执行一次以下配置即可免密：
+
+```bash
+echo "$USER ALL=(root) NOPASSWD: /usr/bin/systemctl start spacenavd" | \
+  sudo tee /etc/sudoers.d/robot_arm_spacenavd
+sudo chmod 440 /etc/sudoers.d/robot_arm_spacenavd
+sudo visudo -cf /etc/sudoers.d/robot_arm_spacenavd
+```
+
+未配置时，如果 `spacenavd` 尚未运行，launch 会给出明确报错；此时也可先手动 `sudo systemctl start spacenavd` 再启动。Debug UI 的「启动 SpaceMouse」同样走这个 launch，因此配置一次后两者都会自动拉起守护进程。

@@ -48,7 +48,7 @@
 
 ### 2.3 必须严守的隔离与系统边界
 1. **保护宿主机现有 PX4 + Gazebo Harmonic 环境**：宿主机已安装 `gz-harmonic`（用于桌面已有 PX4 项目）。经用户确认，**当前刻意未安装 Gazebo Fortress 相关包**（`ros-humble-ros-gz-sim` / `ros-humble-ros-gz-bridge` / `ros-humble-gz-ros2-control`）。后续做 Gazebo 交付前需重新确认安装（实测 Dry-Run 确认不会卸载 `gz-harmonic`，仅升级 `libignition-math6` 与 `libignition-math6-dev`）。
-2. **`spacenavd` 禁止开机自启**：按用户要求已执行 `systemctl disable --now spacenavd`（当前 `disabled` / `inactive`）。后续使用 SpaceMouse 时手动执行 `sudo systemctl start spacenavd`，用完可 `stop`。
+2. **`spacenavd` 禁止开机自启**：按用户要求已执行 `systemctl disable --now spacenavd`（当前 `disabled` / `inactive`）。后续使用 SpaceMouse 时，`spacemouse_teleop.launch.py` 会先自动拉起（需一次性按 `rm_spacemouse_teleop/README.md` 配置免密 `systemctl start`），也可手动执行 `sudo systemctl start spacenavd`，用完可 `stop`。
 3. **零全局污染的 ARM64 SDK 配置**：未运行睿尔曼官方的 `lib_install.sh`（会写入 `/usr/local/lib` 和 `/etc/ld.so.conf`）和 `moveit2_install.sh`（会修改 `/etc/hosts`）。而是直接利用 `rm_driver/CMakeLists.txt` 自带的 `INSTALL_RPATH "$ORIGIN/.."`，仅在工作区内把 `rm_driver/lib/linux_arm64_c++_v1.1.7/libapi_cpp.so` 复制覆盖为 `rm_driver/lib/libapi_cpp.so`。`ldd` 已验证 `install/rm_driver/lib/rm_driver/rm_driver` 直接链接工作区内部的 ARM64 动态库，`/usr/local/lib` 保持零污染。
 4. **严格目录隔离**：未改动 `~/.bashrc` 及 `~/Desktop/robot_arm` 以外的任何文件；也未改动 `ros2_rm_robot` 源码（`git status` 仅显示 `M rm_driver/lib/libapi_cpp.so`）。
 
@@ -186,7 +186,7 @@ ros2 service call /robot_state_aggregator/set_tool_profile \
   rm_screw_interfaces/srv/SetToolProfile "{tool_profile: 'screwdriver', reload_yaml: false}"
 ros2 run rm_data_recorder gravity_calibration --ros-args -p tool_profile:=screwdriver
 
-# 7. SpaceMouse 后台驱动按需手动启停（平时默认关闭）
+# 7. SpaceMouse 后台驱动（平时默认关闭；spacemouse launch 会自动拉起，未配免密时可手动启停）
 sudo systemctl start spacenavd
 sudo systemctl stop spacenavd
 ```

@@ -49,4 +49,4 @@ python3 ~/Desktop/robot_arm/rm_screw_ws/src/rm_data_recorder/test/test_integrati
 
 - **不要**在未向项目负责人确认前安装 Gazebo Fortress 包（宿主机保留了 PX4 的 `gz-harmonic`）。
 - **不要**运行 `ros2_rm_robot` 内的 `lib_install.sh` 或 `moveit2_install.sh`（ARM64 动态库已在工作区内就地配好，且 `moveit2_install.sh` 会改 `/etc/hosts`）。
-- `spacenavd` 默认关闭开机自启；使用 SpaceMouse 时手动 `sudo systemctl start spacenavd`。
+- `spacenavd` 默认关闭开机自启；`spacemouse_teleop.launch.py` 会自动拉起（需一次性按 `rm_spacemouse_teleop/README.md` 配置免密启动），也可手动 `sudo systemctl start spacenavd`。
