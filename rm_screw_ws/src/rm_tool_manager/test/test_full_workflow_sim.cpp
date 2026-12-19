@@ -458,6 +458,11 @@ TEST(FullWorkflowSimTest, FullFactoryWorkflowAndCrossModuleSync)
   EXPECT_TRUE(manager->state_valid());
   ASSERT_TRUE(call_tool(cli, "quicklink", "unmount")->success);
 
+  // Cross-module sync is delivered asynchronously; wait for the final callback.
+  for (int i = 0; i < 50 && rec_srv->history().size() < 6u; ++i) {
+    std::this_thread::sleep_for(20ms);
+  }
+
   const auto rec_hist = rec_srv->history();
   ASSERT_GE(rec_hist.size(), 6u);
   EXPECT_EQ(rec_hist[0], "suction_evs01");
