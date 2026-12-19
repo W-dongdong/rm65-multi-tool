@@ -84,8 +84,8 @@ screwdriver:
   serial_port: "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"  # Jetson CH340 (ESP32) stable path; /dev/ttyUSB0 is equivalent
   baudrate: 115200
   feed_to_rotate_delay_s: 1.0          # Jetson 控制：上钉完成 -> ROTATE 的等待
-  pulse_on_ms: 35                      # 固件双脉冲参数（文档约定）
-  pulse_gap_ms: 100
+  pulse_on_ms: 35                      # Jetson 连接后通过 PULSE 命令下发；范围 5~1000ms
+  pulse_gap_ms: 100                    # 范围 10~5000ms；复位后固件默认 35/100
   command_timeout_ms: 300
   command_retries: 2
   link_timeout_ms: 500

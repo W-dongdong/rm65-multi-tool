@@ -351,6 +351,7 @@ void Esp32ScrewdriverDriver::maybe_send_ping(std::chrono::steady_clock::time_poi
 
 void Esp32ScrewdriverDriver::io_loop()
 {
+  bool was_linked = false;
   while (!stop_.load()) {
     if (fd_ < 0) {
       if (!open_serial()) {
@@ -370,6 +371,7 @@ void Esp32ScrewdriverDriver::io_loop()
       }
       next_ping_ = std::chrono::steady_clock::now();
       last_rx_ms_.store(0);
+      was_linked = false;
     }
 
     // Drain queued command frames.
@@ -448,10 +450,26 @@ void Esp32ScrewdriverDriver::io_loop()
       }
     }
 
+    const bool now_linked = link_ok_.load();
+    if (now_linked && !was_linked) {
+      // 每次连接建立/重新恢复后下发 YAML 中的双脉冲参数；PULSE 不改变状态机状态。
+      const std::string pulse_line = "PULSE " + std::to_string(next_seq()) + " " +
+        std::to_string(std::max(0, cfg_.pulse_on_ms)) + " " +
+        std::to_string(std::max(0, cfg_.pulse_gap_ms)) + "\n";
+      if (!write_all(pulse_line)) {
+        set_link_down("PULSE config write failed");
+        close_serial();
+        was_linked = false;
+        continue;
+      }
+    }
+    was_linked = now_linked;
+
     if (link_ok_.load() && last_rx_ms_.load() > 0 &&
       steady_now_ms() - last_rx_ms_.load() > std::max(1, cfg_.link_timeout_ms))
     {
       set_link_down("heartbeat/state timeout");
+      was_linked = false;
     }
   }
 

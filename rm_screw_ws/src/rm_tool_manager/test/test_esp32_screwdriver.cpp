@@ -1,4 +1,4 @@
-﻿#include <gtest/gtest.h>
+#include <gtest/gtest.h>
 
 #include <fcntl.h>
 #include <poll.h>
@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cerrno>
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <string>
 #include <thread>
@@ -54,6 +55,8 @@ TEST(Esp32ScrewdriverDriverTest, NextRotateStopProtocol)
   const std::string slave_path = ttyname(slave_fd);
 
   std::atomic<bool> stop_server{false};
+  std::atomic<int> received_pulse_on{-1};
+  std::atomic<int> received_pulse_gap{-1};
   std::thread fake_esp32([&]() {
     const int flags = ::fcntl(master_fd, F_GETFL, 0);
     ::fcntl(master_fd, F_SETFL, flags | O_NONBLOCK);
@@ -87,7 +90,15 @@ TEST(Esp32ScrewdriverDriverTest, NextRotateStopProtocol)
         }
         const std::string cmd = line.substr(0, sp);
         const std::string seq = line.substr(sp + 1);
-        if (cmd == "PING") {
+        if (cmd == "PULSE") {
+          unsigned int s = 0;
+          unsigned int on_ms = 0;
+          unsigned int gap_ms = 0;
+          if (std::sscanf(line.c_str(), "PULSE %u %u %u", &s, &on_ms, &gap_ms) == 3) {
+            received_pulse_on.store(static_cast<int>(on_ms));
+            received_pulse_gap.store(static_cast<int>(gap_ms));
+          }
+        } else if (cmd == "PING") {
           write_master(master_fd, phase_ack("", seq, phase));
         } else if (cmd == "STOP") {
           phase = "WAIT_NEXT";
@@ -126,6 +137,8 @@ TEST(Esp32ScrewdriverDriverTest, NextRotateStopProtocol)
   cfg.command_timeout_ms = 300;
   cfg.command_retries = 0;
   cfg.link_timeout_ms = 500;
+  cfg.pulse_on_ms = 40;
+  cfg.pulse_gap_ms = 120;
 
   {
     rm_tool_manager::Esp32ScrewdriverDriver driver(cfg);
@@ -134,6 +147,11 @@ TEST(Esp32ScrewdriverDriverTest, NextRotateStopProtocol)
       std::this_thread::sleep_for(20ms);
     }
     EXPECT_TRUE(driver.poll_status().ok) << "ESP32 fake link did not come online";
+    for (int i = 0; i < 50 && received_pulse_on.load() < 0; ++i) {
+      std::this_thread::sleep_for(10ms);
+    }
+    EXPECT_EQ(received_pulse_on.load(), 40);
+    EXPECT_EQ(received_pulse_gap.load(), 120);
 
     // ROTATE before NEXT must be rejected by the firmware.
     const auto early_rotate = driver.rotate();

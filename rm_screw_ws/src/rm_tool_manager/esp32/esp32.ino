@@ -17,19 +17,25 @@
  *   - 下一颗：Jetson 在机械臂移动到下一个孔上方后发 NEXT，
  *     GPIO27 拉低触发自动上钉；等待 Jetson 再发 ROTATE；
  *   - 上钉与转动之间的等待完全由 Jetson 控制（默认 1s），本固件不等待；
+ *   - PULSE 命令可调整双脉冲宽度/间隔（默认 35ms/100ms，掉电复位后恢复默认）；
  *   - 不做扭力超时自动释放；不支持正反转。
  *
  * 协议详见上级目录的 jetson_screw_proto.md。
  */
 
 #include <Arduino.h>
+#include <stdio.h>
 
 namespace {
 
 constexpr uint8_t kRelayPin = 27;
 constexpr uint8_t kTorquePin = 2;
-constexpr uint32_t kPulseOnMs = 35;
-constexpr uint32_t kPulseGapMs = 100;
+constexpr uint32_t kDefaultPulseOnMs = 35;
+constexpr uint32_t kDefaultPulseGapMs = 100;
+constexpr uint32_t kMinPulseOnMs = 5;
+constexpr uint32_t kMaxPulseOnMs = 1000;
+constexpr uint32_t kMinPulseGapMs = 10;
+constexpr uint32_t kMaxPulseGapMs = 5000;
 constexpr uint32_t kBootGuardMs = 1000;
 constexpr uint32_t kHostTimeoutMs = 1000;
 constexpr uint32_t kStatePeriodMs = 200;
@@ -52,6 +58,9 @@ bool torque_armed = false;
 bool host_seen = false;
 bool link_fault = false;
 uint8_t fault_code = 0;
+// PULSE 命令可调，复位后回到默认 35ms/100ms；Jetson 每次连接后下发 YAML 配置。
+uint32_t pulse_on_ms = kDefaultPulseOnMs;
+uint32_t pulse_gap_ms = kDefaultPulseGapMs;
 uint32_t last_host_ms = 0;
 uint32_t boot_stable_since_ms = 0;
 uint32_t last_state_ms = 0;
@@ -153,11 +162,11 @@ void clearTorqueState()
 void doublePulseFeed()
 {
   setRelay(true);
-  delay(kPulseOnMs);
+  delay(pulse_on_ms);
   setRelay(false);
-  delay(kPulseGapMs);
+  delay(pulse_gap_ms);
   setRelay(true);
-  delay(kPulseOnMs);
+  delay(pulse_on_ms);
   setRelay(false);
   clearTorqueState();
 }
@@ -226,15 +235,30 @@ void handleCommand(const String & line)
   }
   const String cmd = line.substring(0, sp);
   const String arg = line.substring(sp + 1);
-  const uint32_t seq = static_cast<uint32_t>(arg.toInt());
+  uint32_t seq = static_cast<uint32_t>(arg.toInt());
 
   const bool is_ping = (cmd == "PING");
   const bool is_status = (cmd == "STATUS");
   const bool is_next = (cmd == "NEXT");
   const bool is_rotate = (cmd == "ROTATE");
   const bool is_stop = (cmd == "STOP");
-  if (!is_ping && !is_status && !is_next && !is_rotate && !is_stop) {
+  const bool is_pulse = (cmd == "PULSE");
+  if (!is_ping && !is_status && !is_next && !is_rotate && !is_stop && !is_pulse) {
     return;
+  }
+
+  uint32_t new_pulse_on_ms = pulse_on_ms;
+  uint32_t new_pulse_gap_ms = pulse_gap_ms;
+  if (is_pulse) {
+    unsigned int s = 0;
+    unsigned int on_ms = 0;
+    unsigned int gap_ms = 0;
+    if (sscanf(line.c_str(), "PULSE %u %u %u", &s, &on_ms, &gap_ms) != 3) {
+      return;
+    }
+    seq = static_cast<uint32_t>(s);
+    new_pulse_on_ms = static_cast<uint32_t>(on_ms);
+    new_pulse_gap_ms = static_cast<uint32_t>(gap_ms);
   }
 
   // 任意合法帧都视为主机在线，刷新链路心跳。
@@ -259,7 +283,17 @@ void handleCommand(const String & line)
   }
 
   String ack;
-  if (is_next) {
+  if (is_pulse) {
+    if (new_pulse_on_ms < kMinPulseOnMs || new_pulse_on_ms > kMaxPulseOnMs ||
+      new_pulse_gap_ms < kMinPulseGapMs || new_pulse_gap_ms > kMaxPulseGapMs)
+    {
+      ack = makeAckErr(seq, "E_RANGE", "pulse_on_ms/pulse_gap_ms out of range");
+    } else {
+      pulse_on_ms = new_pulse_on_ms;
+      pulse_gap_ms = new_pulse_gap_ms;
+      ack = makeAckOk(seq);
+    }
+  } else if (is_next) {
     ack = handleNext(seq);
   } else if (is_rotate) {
     ack = handleRotate(seq);
@@ -273,7 +307,7 @@ void handleCommand(const String & line)
   last_command_ack = ack;
   Serial.println(ack);
 
-  if (is_next || is_rotate || is_stop) {
+  if (is_next || is_rotate || is_stop || is_pulse) {
     sendState();
   }
 }

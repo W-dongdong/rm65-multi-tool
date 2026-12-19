@@ -56,7 +56,7 @@ GPIO27:  __/‾‾\__/‾‾\________________________/‾‾‾‾‾‾‾‾�
          └── 双脉冲：螺丝刀自动上螺丝（上钉） ──┘
 ```
 
-- 双脉冲沿用现有设定：单脉冲约 `35 ms`，两次脉冲之间约 `100 ms`，即 `高-低-高`；
+- 双脉冲默认参数为单脉冲 `35 ms`、两次脉冲之间 `100 ms`（即 `高-低-高`）；可在 YAML 的 `pulse_on_ms` / `pulse_gap_ms` 中修改，由 Jetson 在串口连接后通过 `PULSE` 命令下发给 ESP32；
 - 双脉冲结束后 `GPIO27` 保持低电平，等待 Jetson 发送 `ROTATE`；
 - Jetson 在 `NEXT` 完成后等待 `feed_to_rotate_delay_s`（默认 **1.0 s**，可配置），再发送 `ROTATE`；
 - `ROTATE` 到达后 `GPIO27` 持续高电平，螺丝刀持续转动，机械臂此时下移开始打螺丝。
@@ -143,11 +143,12 @@ TORQUE_LATCHED（扭力已到位，等待换孔后 NEXT）
 ### 5.2 命令（Jetson → ESP32）
 
 ```text
-PING   <seq>        # 心跳/链路检测
-NEXT   <seq>        # 上钉标志：首颗双脉冲；扭力到位后拉低触发自动上钉
-ROTATE <seq>        # 转动标志：GPIO27 持续高电平，开始转动
-STOP   <seq>        # 立即拉低 GPIO27，清除扭力锁存和首颗状态
-STATUS <seq>        # 查询完整状态
+PING   <seq>                # 心跳/链路检测
+NEXT   <seq>                # 上钉标志：首颗双脉冲；扭力到位后拉低触发自动上钉
+ROTATE <seq>                # 转动标志：GPIO27 持续高电平，开始转动
+STOP   <seq>                # 立即拉低 GPIO27，清除扭力锁存和首颗状态
+STATUS <seq>                # 查询完整状态
+PULSE  <seq> <on_ms> <gap_ms>  # 设置双脉冲单次宽度/两次间隔（5~1000ms / 10~5000ms）
 ```
 
 ### 5.3 应答/遥测（ESP32 → Jetson）
@@ -169,6 +170,7 @@ EVT   <kind> <detail>
 | `NEXT` | `TORQUE_LATCHED` | 拉低 GPIO27，触发自动上钉 | `WAIT_ROTATE` |
 | `ROTATE` | `WAIT_ROTATE` | GPIO27 持续高 | `RUNNING` |
 | `STOP` | 任意 | GPIO27 拉低，清扭力锁存和首颗状态 | `WAIT_NEXT` |
+| `PULSE` | 任意 | 设置双脉冲参数；范围 `on_ms=5~1000`、`gap_ms=10~5000`，超范围返回 `E_RANGE` | 状态不变 |
 | `NEXT`（其他状态） | — | 拒绝，返回 `ERR` | 不变 |
 | `ROTATE`（其他状态） | — | 拒绝，返回 `ERR` | 不变 |
 
@@ -205,8 +207,8 @@ screwdriver:
   serial_port: "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"
   baudrate: 115200
   feed_to_rotate_delay_s: 1.0      # Jetson 侧控制：上钉完成 -> ROTATE 的等待
-  pulse_on_ms: 35                  # 双脉冲单次脉宽（固件/配置保持）
-  pulse_gap_ms: 100                # 双脉冲间隔
+  pulse_on_ms: 35                  # 双脉冲单次脉宽；Jetson 连接后用 PULSE 命令下发
+  pulse_gap_ms: 100                # 双脉冲间隔；Jetson 连接后用 PULSE 命令下发
   heartbeat_hz: 8.0
   command_timeout_ms: 300
   command_retries: 2
