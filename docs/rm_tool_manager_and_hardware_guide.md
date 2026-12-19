@@ -1,6 +1,8 @@
 # 机械臂末端快换与多工具硬件组合、协议汇总及 `rm_tool_manager` 架构设计手册
 
 > 本文档汇总并固化自项目已读取的官方资料：**朝闻道 QuickLink L2 用户手册 V1.0**、**钧舵 EVS 系列电动吸盘说明书 V1.1 与 `JodellTool` SDK 源码**、**知行 CTAG2F90-D 外形图纸及官方 Modbus 操作手册（V1.1.1 / 睿尔曼联调示例）**、**RM65-6F 官方 `rm_driver` 源码** 与总装 3D 模型 **`Master.STEP`**，供真机接线、寄存器核对与 `rm_tool_manager` 功能包开发直接引用。
+>
+> **更新说明（`screw_fix` 分支）**：定制螺丝刀已改为 **Jetson USB 串口 → ESP32（GPIO27 继电器 / GPIO2 扭力）** 控制，协议与时序以 `rm_screw_ws/src/rm_tool_manager/jetson_screw_proto.md` 和 `rm_tool_manager/esp32/esp32.ino` 为准；QuickLink 快换仍由 Jetson 经原 `rm_driver` RS485 直接控制。本文中“螺丝刀 485 继电器 / Slave ID 4 / 不需要 ESP32”的描述已被该方案取代，其余设备与快换内容仍然有效。
 
 ---
 
