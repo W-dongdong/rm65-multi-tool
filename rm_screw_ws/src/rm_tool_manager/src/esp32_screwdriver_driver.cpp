@@ -318,7 +318,7 @@ void Esp32ScrewdriverDriver::handle_line(const std::string & line)
 
   if (tag == "STATE") {
     std::string uptime;
-    (void)iss >> uptime;
+    iss >> uptime;
     last_rx_ms_.store(steady_now_ms());
     link_ok_.store(true);
     apply_state_fields(line, 2);
