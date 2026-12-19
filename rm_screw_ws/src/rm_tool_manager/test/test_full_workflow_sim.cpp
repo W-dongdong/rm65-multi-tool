@@ -586,6 +586,91 @@ TEST(FullWorkflowSimTest, RmDriverTransportV4V3PayloadsAndLateReply)
   }
 }
 
+TEST(FullWorkflowSimTest, AutoScanOnMountLockAndStartup)
+{
+  ToolSystemConfig cfg = ToolSystemConfig::defaults();
+  cfg.bus.min_frame_gap_ms = 5;
+  cfg.bus.timeout_ms = 200;
+  cfg.bus.power_on_boot_delay_ms = 20;
+  cfg.bus.heartbeat_hz = 20.0;
+  cfg.bus.heartbeat_fail_threshold = 3;
+  cfg.gripper.power_on_calibration_ms = 200;
+
+  auto mock = std::make_shared<MockModbusTransport>(cfg);
+  mock->set_physical_mounted_tool(PhysicalTool::SUCTION_EVS01);
+  // Pre-lock QuickLink BEFORE starting ToolManagerNode to simulate startup auto-detection
+  {
+    auto pre_bus = std::make_shared<ModbusRtuBus>(mock, 1, 100, 1);
+    QuickLinkL2Driver pre_ql(pre_bus, cfg.quicklink);
+    ASSERT_TRUE(pre_ql.lock().ok);
+    ASSERT_TRUE(pre_ql.state().power_on);
+  }
+
+  auto manager = std::make_shared<ToolManagerNode>(cfg, mock);
+  auto rec_srv = std::make_shared<MockRecorderSyncServer>();
+  auto orch_node = std::make_shared<MockOrchestratorParamNode>();
+  auto client_node = rclcpp::Node::make_shared("autoscan_test_client");
+  auto cli = client_node->create_client<rm_screw_interfaces::srv::ToolControl>(
+    "/tool_manager/control");
+
+  rclcpp::executors::MultiThreadedExecutor exec(rclcpp::ExecutorOptions(), 4);
+  exec.add_node(manager);
+  exec.add_node(rec_srv);
+  exec.add_node(orch_node);
+  exec.add_node(client_node);
+  std::thread spin_thread([&]() { exec.spin(); });
+  auto cleanup = [&]() {
+    exec.cancel();
+    if (spin_thread.joinable()) {
+      spin_thread.join();
+    }
+  };
+
+  // 1) Startup heartbeat auto-detects SUCTION_EVS01 once & async syncs orchestrator
+  bool startup_ok = false;
+  for (int i = 0; i < 60; ++i) {
+    if (manager->active_tool_id() == "suction_evs01" &&
+        orch_node->get_parameter("tool_profile").as_string() == "suction_evs01")
+    {
+      startup_ok = true;
+      break;
+    }
+    std::this_thread::sleep_for(25ms);
+  }
+  EXPECT_TRUE(startup_ok);
+  EXPECT_EQ(manager->active_tool_id(), "suction_evs01");
+  EXPECT_EQ(orch_node->get_parameter("tool_profile").as_string(), "suction_evs01");
+
+  // 2) Unmount -> swap to GRIPPER_90D -> quicklink lock auto-scans once
+  ASSERT_TRUE(call_tool(cli, "quicklink", "unmount")->success);
+  mock->set_physical_mounted_tool(PhysicalTool::GRIPPER_90D);
+  {
+    auto resp = call_tool(cli, "quicklink", "lock");
+    ASSERT_TRUE(resp->success) << resp->message;
+    EXPECT_EQ(resp->state.active_tool_id, "gripper_90d");
+  }
+
+  // 3) Unmount -> swap to SCREWDRIVER -> quicklink mount(tool_profile="auto") auto-scans once
+  ASSERT_TRUE(call_tool(cli, "quicklink", "unmount")->success);
+  mock->set_physical_mounted_tool(PhysicalTool::SCREWDRIVER);
+  {
+    auto resp = call_tool(cli, "quicklink", "mount", "auto");
+    ASSERT_TRUE(resp->success) << resp->message;
+    EXPECT_EQ(resp->state.active_tool_id, "screwdriver");
+  }
+
+  // 4) Unmount -> quicklink scan when unlocked reports empty_quicklink
+  ASSERT_TRUE(call_tool(cli, "quicklink", "unmount")->success);
+  mock->set_physical_mounted_tool(PhysicalTool::NONE);
+  {
+    auto resp = call_tool(cli, "quicklink", "scan");
+    ASSERT_TRUE(resp->success) << resp->message;
+    EXPECT_EQ(resp->state.active_tool_id, "empty_quicklink");
+  }
+
+  cleanup();
+}
+
 int main(int argc, char ** argv)
 {
   rclcpp::init(argc, argv);

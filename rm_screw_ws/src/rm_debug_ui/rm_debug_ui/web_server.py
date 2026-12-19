@@ -86,6 +86,27 @@ def create_http_server(
                 self._send_json(200, bridge.get_ros_graph(force=True))
                 return
 
+            if path == "/api/screwdriver/config":
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "config": yaml_store.read_all_defaults().get("tools", {}).get("screwdriver", {}),
+                        "serial_ports": yaml_store.list_serial_ports(),
+                    },
+                )
+                return
+
+            if path == "/api/tools/config":
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "config": yaml_store.read_all_defaults().get("tools", {}),
+                    },
+                )
+                return
+
             if path == "/api/stream":
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -169,6 +190,16 @@ def create_http_server(
                 if path == "/api/trajectory/plan":
                     res = yaml_store.plan_trajectory_dir(str(body.get("dir", "")))
                     bridge.log_event("info" if res.get("ok") else "warn", f"[轨迹规划] {res.get('message', '')}")
+                    self._send_json(200, res)
+                    return
+
+                if path == "/api/trajectory/update_waypoint":
+                    res = yaml_store.update_trajectory_waypoint(
+                        str(body.get("dir", "")),
+                        int(body.get("index", -1)),
+                        body.get("updates", {}) if isinstance(body.get("updates"), dict) else {},
+                    )
+                    bridge.log_event("info" if res.get("ok") else "warn", f"[轨迹点位] {res.get('message', '')}")
                     self._send_json(200, res)
                     return
 

@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
+"""Universal safe high-altitude gravity calibration node for RM65-6FB."""
+
+import math
 import os
+from pathlib import Path
+import shutil
 import sys
 import threading
 import time
@@ -14,6 +19,11 @@ from rm_data_recorder.gravity_calibrator import (
     solve_gravity_parameters,
     update_gravity_yaml,
 )
+from rm_data_recorder.gravity_pose_planner import (
+    SafePosePlan,
+    generate_safe_wrist_poses,
+    update_device_info_gravity_md,
+)
 from rm_ros_interfaces.msg import Movej
 from rm_screw_interfaces.msg import SyncedRobotState
 from rm_screw_interfaces.srv import SetToolProfile
@@ -22,36 +32,64 @@ import yaml
 
 
 class GravityCalibrationNode(Node):
-    """Manual offline multi-pose gravity compensator calibration CLI node."""
+    """Reusable multi-pose gravity compensator calibration CLI node."""
 
     def __init__(self) -> None:
         super().__init__("gravity_calibration_node")
 
         share_dir = get_package_share_directory("rm_data_recorder")
         default_poses = os.path.join(share_dir, "config", "gravity_calib_poses.yaml")
-        default_params = os.path.join(share_dir, "config", "gravity_comp_params.yaml")
+        src_params = os.path.expanduser(
+            "~/Desktop/robot_arm_dev/rm_screw_ws/src/rm_data_recorder/config/gravity_comp_params.yaml"
+        )
+        default_params = src_params if os.path.exists(src_params) else os.path.join(share_dir, "config", "gravity_comp_params.yaml")
+        default_md = os.path.expanduser("~/Desktop/robot_arm_dev/docs/HARDWARE_DEVICE_INFO.md")
 
         self.declare_parameter("tool_profile", "empty_quicklink")
         self.declare_parameter("poses_file", default_poses)
         self.declare_parameter("params_file", default_params)
+        self.declare_parameter("auto_safe_poses", True)
+        self.declare_parameter("tool_length_m", 0.28)
+        self.declare_parameter("min_flange_z_m", 0.50)
+        self.declare_parameter("min_tip_z_m", 0.40)
+        self.declare_parameter("max_tip_z_m", 0.98)
+        self.declare_parameter("speed_percent", 15)
+        self.declare_parameter("settle_sec", 1.5)
+        self.declare_parameter("samples_per_pose", 80)
+        self.declare_parameter("max_force_rms_n", 0.5)
+        self.declare_parameter("max_torque_rms_nm", 0.05)
         self.declare_parameter("dry_run", False)
+        self.declare_parameter("plan_only", False)
         self.declare_parameter("yes", False)
         self.declare_parameter("apply_to_aggregator", True)
-        self.declare_parameter("move_timeout_sec", 20.0)
-        self.declare_parameter("sample_timeout_sec", 5.0)
+        self.declare_parameter("return_to_start", True)
+        self.declare_parameter("sync_install_yaml", True)
+        self.declare_parameter("device_info_md", default_md)
+        self.declare_parameter("move_timeout_sec", 120.0)
+        self.declare_parameter("sample_timeout_sec", 8.0)
 
         self.tool_profile = str(self.get_parameter("tool_profile").value)
-        self.poses_file = os.path.abspath(
-            os.path.expanduser(str(self.get_parameter("poses_file").value))
-        )
-        self.params_file = os.path.abspath(
-            os.path.expanduser(str(self.get_parameter("params_file").value))
-        )
+        self.poses_file = os.path.abspath(os.path.expanduser(str(self.get_parameter("poses_file").value)))
+        self.params_file = os.path.abspath(os.path.expanduser(str(self.get_parameter("params_file").value)))
+        self.auto_safe_poses = bool(self.get_parameter("auto_safe_poses").value)
+        self.tool_length_m = float(self.get_parameter("tool_length_m").value)
+        self.min_flange_z_m = float(self.get_parameter("min_flange_z_m").value)
+        self.min_tip_z_m = float(self.get_parameter("min_tip_z_m").value)
+        self.max_tip_z_m = float(self.get_parameter("max_tip_z_m").value)
+        self.speed_percent = int(self.get_parameter("speed_percent").value)
+        self.settle_sec = float(self.get_parameter("settle_sec").value)
+        self.samples_per_pose = int(self.get_parameter("samples_per_pose").value)
+        self.max_force_rms_n = float(self.get_parameter("max_force_rms_n").value)
+        self.max_torque_rms_nm = float(self.get_parameter("max_torque_rms_nm").value)
         self.dry_run = bool(self.get_parameter("dry_run").value)
         self.auto_confirm = bool(self.get_parameter("yes").value)
         self.apply_to_aggregator = bool(self.get_parameter("apply_to_aggregator").value)
+        self.return_to_start = bool(self.get_parameter("return_to_start").value)
+        self.sync_install_yaml = bool(self.get_parameter("sync_install_yaml").value)
+        self.device_info_md = os.path.expanduser(str(self.get_parameter("device_info_md").value))
         self.move_timeout_sec = float(self.get_parameter("move_timeout_sec").value)
         self.sample_timeout_sec = float(self.get_parameter("sample_timeout_sec").value)
+        self._install_params_file = os.path.join(share_dir, "config", "gravity_comp_params.yaml")
 
         self._lock = threading.Lock()
         self._latest_state: Optional[SyncedRobotState] = None
@@ -64,10 +102,8 @@ class GravityCalibrationNode(Node):
 
         self._movej_pub = self.create_publisher(Movej, "/rm_driver/movej_cmd", 10)
         self.create_subscription(SyncedRobotState, "/synced_robot_state", self._on_state, 50)
-        self.create_subscription(Bool, "/rm_driver/movej_result", self._on_movej_result, 10)
-        self._set_tool_cli = self.create_client(
-            SetToolProfile, "/robot_state_aggregator/set_tool_profile"
-        )
+        self._sub_movej_result = self.create_subscription(Bool, "/rm_driver/movej_result", self._on_movej_result, 10)
+        self._set_tool_cli = self.create_client(SetToolProfile, "/robot_state_aggregator/set_tool_profile")
 
     def _on_state(self, msg: SyncedRobotState) -> None:
         with self._lock:
@@ -88,7 +124,35 @@ class GravityCalibrationNode(Node):
         while rclpy.ok() and time.monotonic() < deadline:
             rclpy.spin_once(self, timeout_sec=0.02)
 
+    def _wait_dds_ready(self, timeout_sec: float = 5.0) -> bool:
+        deadline = time.monotonic() + timeout_sec
+        while rclpy.ok() and time.monotonic() < deadline:
+            rclpy.spin_once(self, timeout_sec=0.05)
+            with self._lock:
+                has_state = self._latest_state is not None
+            has_cmd_sub = self._movej_pub.get_subscription_count() > 0
+            has_res_pub = self.count_publishers("/rm_driver/movej_result") > 0
+            if has_state and has_cmd_sub and has_res_pub:
+                break
+        self.get_logger().info(
+            f"DDS ready: state={self._latest_state is not None}, "
+            f"movej_cmd_subs={self._movej_pub.get_subscription_count()}, "
+            f"movej_res_pubs={self.count_publishers('/rm_driver/movej_result')}"
+        )
+        self._spin_sleep(0.3)
+        with self._lock:
+            return self._latest_state is not None
+
     def _move_to_pose(self, joints_rad: List[float], speed_percent: int) -> bool:
+        with self._lock:
+            st = self._latest_state
+        if st is not None and len(st.joint_positions) == 6:
+            diffs = [abs(float(st.joint_positions[i]) - float(joints_rad[i])) for i in range(6)]
+            if all(np.isfinite(d) for d in diffs) and max(diffs) < 0.02:
+                self.get_logger().info(
+                    f"Already at target pose (max_err={max(diffs):.4f} rad < 0.02); skipping MoveJ"
+                )
+                return True
         self._movej_event.clear()
         self._movej_ok = False
         cmd = Movej()
@@ -145,41 +209,73 @@ class GravityCalibrationNode(Node):
         return avg_quat, avg_force, avg_torque
 
     def run(self) -> int:
-        with open(self.poses_file, "r", encoding="utf-8") as f:
-            cfg = yaml.safe_load(f)
-        poses = cfg["poses_rad"]
-        speed = int(cfg.get("speed_percent", 15))
-        settle_sec = float(cfg.get("settle_sec", 1.0))
-        samples_per_pose = int(cfg.get("samples_per_pose", 80))
-        max_force_rms = float(cfg.get("max_force_rms_n", 0.5))
-        max_torque_rms = float(cfg.get("max_torque_rms_nm", 0.05))
+        if not self._wait_dds_ready(5.0):
+            self.get_logger().error("No /synced_robot_state messages received. Is aggregator running?")
+            return 2
+
+        pose_plan: Optional[SafePosePlan] = None
+        if self.auto_safe_poses:
+            with self._lock:
+                st = self._latest_state
+            anchor = (0.0, 17.0, 10.0)
+            if st is not None and len(st.joint_positions) == 6 and all(np.isfinite(x) for x in st.joint_positions[:3]):
+                j1, j2, j3 = [math.degrees(float(x)) for x in st.joint_positions[:3]]
+                # Anchor around current high-altitude pose when already raised; otherwise use safe default
+                if st.end_effector_pose_valid and st.end_effector_pose.position.z >= self.min_flange_z_m:
+                    anchor = (round(j1, 1), round(j2, 1), round(j3, 1))
+            pose_plan = generate_safe_wrist_poses(
+                anchor_j123_deg=anchor,
+                tool_length_m=self.tool_length_m,
+                min_flange_z_m=self.min_flange_z_m,
+                min_tip_z_m=self.min_tip_z_m,
+                max_tip_z_m=self.max_tip_z_m,
+            )
+            poses = pose_plan.poses_rad
+            speed = self.speed_percent
+            settle_sec = self.settle_sec
+            samples_per_pose = self.samples_per_pose
+            max_force_rms = self.max_force_rms_n
+            max_torque_rms = self.max_torque_rms_nm
+            self.get_logger().info(
+                f"Auto safe poses ready (anchor J1-3={anchor}, tool={self.tool_length_m*1000:.0f}mm, "
+                f"flange_z>={pose_plan.min_flange_z_m*1000:.0f}mm, "
+                f"tip_z=[{pose_plan.min_tip_z_m*1000:.0f},{pose_plan.max_tip_z_m*1000:.0f}]mm, "
+                f"cond=({pose_plan.cond_force:.1f},{pose_plan.cond_torque:.1f}))"
+            )
+        else:
+            with open(self.poses_file, "r", encoding="utf-8") as f:
+                cfg = yaml.safe_load(f)
+            poses = cfg["poses_rad"]
+            speed = int(cfg.get("speed_percent", self.speed_percent))
+            settle_sec = float(cfg.get("settle_sec", self.settle_sec))
+            samples_per_pose = int(cfg.get("samples_per_pose", self.samples_per_pose))
+            max_force_rms = float(cfg.get("max_force_rms_n", self.max_force_rms_n))
+            max_torque_rms = float(cfg.get("max_torque_rms_nm", self.max_torque_rms_nm))
 
         self.get_logger().info(
-            f"Manual Gravity Calibration: profile='{self.tool_profile}', "
+            f"Universal Gravity Calibration: profile='{self.tool_profile}', "
             f"poses={len(poses)}, speed={speed}%, samples/pose={samples_per_pose}, "
-            f"dry_run={self.dry_run}"
+            f"auto_safe_poses={self.auto_safe_poses}, dry_run={self.dry_run}"
         )
+
+        if bool(self.get_parameter("plan_only").value):
+            for idx, joints in enumerate(poses):
+                self.get_logger().info(
+                    f"[plan_only] pose {idx + 1}: J(deg)={[round(math.degrees(float(x)), 1) for x in joints]}"
+                )
+            self.get_logger().info("[plan_only] No motion executed.")
+            return 0
 
         if not self.auto_confirm:
             ans = input(
-                f"\n[SAFETY] Confirm workspace around RM65-6F is clear for {len(poses)} calibration poses "
+                f"\n[SAFETY] Confirm workspace around RM65-6FB is clear for {len(poses)} calibration poses "
                 f"(tool='{self.tool_profile}')? Type 'YES' to start: "
             ).strip()
             if ans != "YES":
                 self.get_logger().warn("Calibration aborted by user before motion.")
                 return 1
 
-        # Wait briefly for /synced_robot_state to confirm connection
-        self._spin_sleep(0.5)
-        with self._lock:
-            if self._latest_state is None:
-                self.get_logger().error("No /synced_robot_state messages received. Is aggregator running?")
-                return 2
-
-        pose_quats = []
-        pose_forces = []
-        pose_torques = []
-
+        pose_quats, pose_forces, pose_torques = [], [], []
         for idx, joints in enumerate(poses):
             self.get_logger().info(f"Moving to pose {idx + 1}/{len(poses)}: {joints}")
             if not self._move_to_pose(joints, speed):
@@ -193,8 +289,8 @@ class GravityCalibrationNode(Node):
             pose_forces.append(f_avg)
             pose_torques.append(m_avg)
             self.get_logger().info(
-                f"Pose {idx + 1} sampled: F={[round(x, 4) for x in f_avg]}, "
-                f"M={[round(x, 4) for x in m_avg]}"
+                f"Pose {idx + 1} sampled: quat={[round(x, 5) for x in q_avg]}, "
+                f"F={[round(x, 4) for x in f_avg]}, M={[round(x, 4) for x in m_avg]}"
             )
 
         res = solve_gravity_parameters(
@@ -217,6 +313,11 @@ class GravityCalibrationNode(Node):
         update_gravity_yaml(self.params_file, self.tool_profile, res)
         self.get_logger().info(f"Updated gravity YAML: {self.params_file}")
 
+        if self.sync_install_yaml and os.path.abspath(self.params_file) != os.path.abspath(self._install_params_file):
+            if os.path.isdir(os.path.dirname(self._install_params_file)):
+                shutil.copy2(self.params_file, self._install_params_file)
+                self.get_logger().info(f"Synced gravity YAML -> {self._install_params_file}")
+
         if self.apply_to_aggregator and self._set_tool_cli.wait_for_service(timeout_sec=2.0):
             req = SetToolProfile.Request()
             req.tool_profile = self.tool_profile
@@ -225,6 +326,23 @@ class GravityCalibrationNode(Node):
             rclpy.spin_until_future_complete(self, fut, timeout_sec=3.0)
             if fut.done() and fut.result() is not None:
                 self.get_logger().info(f"Aggregator updated: {fut.result().message}")
+
+        post_fc = None
+        if self.return_to_start and poses:
+            self.get_logger().info("Returning gently to pose 1/8 for post-calibration check...")
+            if self._move_to_pose(poses[0], speed):
+                self._spin_sleep(1.5)
+                with self._lock:
+                    st = self._latest_state
+                if st is not None and st.gravity_comp_valid and len(st.compensated_six_force) == 6:
+                    post_fc = [float(x) for x in st.compensated_six_force]
+                    self.get_logger().info(f"Post-calib live force_comp: {[round(x, 4) for x in post_fc]}")
+
+        if self.device_info_md:
+            update_device_info_gravity_md(
+                self.device_info_md, self.tool_profile, res, pose_plan=pose_plan, post_force_comp=post_fc
+            )
+            self.get_logger().info(f"Updated Markdown log: {self.device_info_md}")
 
         return 0
 

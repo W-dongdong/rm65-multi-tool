@@ -22,7 +22,7 @@
          ├── 工具 2：夹爪组件 (`gripper_90d`)
          │     └── QuickLink L2 工具侧 (从盘 B / QuickLink1) + rmu01031 转接板 + 知行 CTAG2F90-D 夹爪
          └── 工具 3：打螺丝组件 (`screwdriver`)
-               └── QuickLink L2 工具侧 (从盘 B / QuickLink1) + Screwdriver Adapter + 定制电动螺丝刀 + 485 继电器
+               └── QuickLink L2 工具侧 (从盘 B / QuickLink1) + Screwdriver Adapter + 定制电动螺丝刀（控制信号由 Jetson USB → ESP32 继电器独立承担，不再走 485）
 ```
 
 > **选配扩展触点**：快换外侧配有 **10pin 扩展 IO 模块**（每对主从盘外侧安装，拆开可见 10 个镀金焊点），用于透传非 485 信号或**给大功率末端工具走独立外部电源供电**（详见 §2.2）。
@@ -34,7 +34,7 @@
 | **朝闻道 QuickLink L2 快换**<br>(`empty_quicklink`) | 外径 `Φ80 mm`<br>锁紧连接厚度 **`71 mm`**（不含机械臂法兰） | 仅机器人侧 A 盘约 `~50 mm`；锁紧含 B 盘固定 **`71 mm`** | 机器人侧 `0.369 kg` + 工具侧 `0.182 kg` = **`0.551 kg`**（不含扩展 IO 模块） | 负载 `10 kg`；锁紧力 `749.7 N`；容许静弯矩 `196 N·m` / 静扭矩 `236 N·m`；重复定位精度 **`±0.05 mm`**；**支持断电机械自锁**；本体额定电流 `0.04 A` / 锁紧解锁峰值 `0.45 A` |
 | **钧舵 EVS01 电动吸盘**<br>(`suction_evs01`) | 对应模型：`EVS01-1PU-L200-C7-A-P40-S00.STEP` | **待实机卡尺测量**（L2 + `rmu01024` + EVS01 + 吸嘴总长） | **待实机称重与 8 点标定**（注：手册中同系列双通道 EVS08 自重 `1.4 kg`、EVS01 更轻量，切勿混用） | 工作电压 `DC 24V ± 10%`；最大真空度 `70%`；支持 **RS485 Modbus-RTU**；工作期间禁止缺失内部过滤器通电 |
 | **知行 CTAG2F90-D 夹爪**<br>(`gripper_90d`) | 本体+手指全长 **`205 mm`**（指尖最大外扩包络 **`222.5 mm`**），宽 `75~151 mm`，行程 **`90 mm`** | L2(`71 mm`) + 夹爪(`205 mm`) = 约 **`276 mm`**（+ `rmu01031` 转接板厚度，**待实机卡尺校准**） | 夹爪本体自重 **`0.8 kg`**（加上 L2 约 `1.351 kg` + 转接板，**待实机 8 点标定**） | 驱动方式：伺服电机驱动；工作电压 `DC 24V`，最大电流 **`1 A`**；最大夹持力 `25 N`；最大速度 `100 mm/s`（极速 `250 mm/s`）；重复定位精度 **`±0.03 mm`** |
-| **定制电动螺丝刀**<br>(`screwdriver`) | 见 `Master.STEP` 装配体 | **待实机卡尺测量**（L2 + 转接座 + 批头尖端总长） | **待实机称重与 8 点标定** | 通过 **485 继电器模块** 控制开关；**动力电走外部独立电源（严禁直接取自机械臂末端 1.5A 口）** |
+| **定制电动螺丝刀**<br>(`screwdriver`) | 见 `Master.STEP` 装配体 | **待实机卡尺测量**（L2 + 转接座 + 批头尖端总长） | **待实机称重与 8 点标定** | 通过 **Jetson USB 串口 → ESP32（`GPIO27` 继电器 / `GPIO2` 扭力到位）** 控制；**电机动力电走外部独立电源（严禁直接取自机械臂末端 1.5A 口）** |
 
 > ⚠️ **安全高度落实提醒**：当前 `rm_task_orchestrator` 已支持按当前 `tool_profile` 注入 `tcp_offset_xyz` 检查工具尖端最低安全高度 `min_safe_z_m` 及自动门形抬升 `safe_arch_z_m`。实机装配完成后，务必先用游标卡尺测出 4 套真实 `tcp_offset_xyz` 填入配置文件再解锁高速运动。
 
@@ -57,13 +57,15 @@
   QuickLink L2 工具侧 XT30PB 4 针输出（24V+ 额定3A/峰值3.6A、24V-、485A、485B）
        ├── [挂吸盘时] → EVS01 12 芯线（仅接 24V / 485 共 4~5 线）
        ├── [挂夹爪时] → CTAG2F90-D 9 芯线（仅接 24V / 485 / PE 共 5 线）
-       └── [挂螺丝刀时]
-             ├── 485 继电器控制线圈端 ← 接 XT30PB 的 24V / 485A / 485B
+       └── [挂螺丝刀时（控制与动力彻底脱离末端 485 总线）]
+             ├── 螺丝刀 START 控制与扭力反馈 ← Jetson USB 串口 (115200 8N1) → ESP32 (`GPIO27` 继电器 / `GPIO2` 扭力锁存)
              └── 螺丝刀大功率电机动力端 ← 走外部独立 24V 开关电源
                    （推荐经 QuickLink 10pin 扩展 IO 模块透传，单针耐流 5A / 耐压 220V）
 ```
 
-> **重要说明（为什么不需要 ESP32）**：QuickLink 手册提到的 `ESP32 IO 控制 Demo` 仅针对“用 IO 高低电平控制快换”的备选方案。本项目全程采用 **Modbus-RTU（RS485）统一总线**，由 Jetson 通过机械臂（或备选 USB-485）直接控制，**不需要**额外接入 ESP32。
+> **控制边界说明（`screw_fix` 已合入）**：
+> - **QuickLink L2 快换头、钧舵 EVS01 吸盘、知行 CTAG2F90-D 夹爪** 仍全部由 Jetson 经 `rm_driver` 末端 RS485 Modbus-RTU 直接控制；
+> - **定制电动螺丝刀** 改为 **Jetson USB 串口 → ESP32** 独立控制（原 485 继电器 Slave ID `4` 已弃用），ESP32 **不参与** QuickLink 快换控制；完整协议与固件见 `rm_screw_ws/src/rm_tool_manager/jetson_screw_proto.md` 与 `rm_screw_ws/src/rm_tool_manager/esp32/esp32.ino`。
 
 ### 2.2 各端接插件引脚与线色速查
 
@@ -128,10 +130,10 @@
 
 | 设备 | 规划站号 (Slave ID) | 出厂默认站号 | 上机前离线配置动作 |
 | :--- | :---: | :---: | :--- |
-| **朝闻道 QuickLink L2 快换** | **`1`** | `1` | 保持 `1`（上机读 `0x0001` 确认固件为 V1.0 还是 V1.1） |
+| **朝闻道 QuickLink L2 快换** | **`83`**（真机实测） | `83` | 已真机验证固件 `0x010B`（V1.11，波特率码 `5`=`115200`）；支持 `0x0004`/`0x0005` 细化锁紧 |
 | **钧舵 EVS01 电动吸盘** | **`9`**（或改为 `2`） | **`9`** | 默认即不与 `1` 冲突；建议保持 `9` 或用上位机写入 `0x138D` 改为 `2` 并写入 YAML |
 | **知行 CTAG2F90-D 夹爪** | **`3`** | **`1`（⚠️ 会撞号！）** | **严禁直接并线！** 必须单独用 USB-485 + `CRT Controller` 软件先将站号从 `1` 改为 **`3`** |
-| **定制螺丝刀 485 继电器** | **`4`** | 待确认（通常为 `1`） | 拿到继电器后先单台改为站号 **`4`**、波特率 **`115200 8N1`** |
+| **定制螺丝刀 485 继电器** | **已弃用** | — | 已切换为 **Jetson USB 串口 → ESP32** 方案，不再占用末端 RS485 总线（仅 mock/兼容 `modbus_relay` 保留） |
 
 ---
 
@@ -196,13 +198,31 @@
 
 ---
 
-### 3.5 设备 4：定制电动螺丝刀 485 继电器（TODO(register) YAML 占位）
+### 3.5 设备 4：定制电动螺丝刀（Jetson USB 串口 ↔ ESP32 控制方案）
 
-| 参数项 | 当前约定与占位 | 待电控确认项 |
-| :--- | :--- | :--- |
-| **站号 / 波特率** | 规划站号 **`4`**，`115200 8N1` | 拿到硬件后先用电脑配置好站号 `4` |
-| **启停控制** | 默认按标准工业 485 单路继电器：`05H` 写线圈 `0x0000`（`0xFF00` 启动拧紧 / `0x0000` 停止） | **待补**：具体继电器型号、寄存器地址、是否支持正反转两路线圈与电流/扭矩反馈 |
-| **软件看门狗保护** | 内置最长连续运行保护 `max_run_duration_s`（如 `6.0 s`） | 防止通信丢包或逻辑卡死导致螺丝刀无限空转/拧滑牙 |
+> 正式协议文档：`rm_screw_ws/src/rm_tool_manager/jetson_screw_proto.md` ｜ 正式固件：`rm_screw_ws/src/rm_tool_manager/esp32/esp32.ino`（不支持正反转 `supports_reverse = false`）。
+
+| 项目 | 规格与约定 |
+| :--- | :--- |
+| **物理链路** | Jetson USB 串口（`115200 8N1`，ASCII `\n` 分隔，带单调递增 `seq`）→ ESP32（USB 同时提供 5V 供电）；建议配置 `/dev/serial/by-id/...` |
+| **ESP32 引脚** | `GPIO27` 输出 → 继电器模块输入（高电平有效，建议外加下拉电阻，禁止直驱裸线圈）；`GPIO2` 输入 (`INPUT_PULLDOWN`) ← 螺丝刀扭力到位/蓝灯信号（高有效并锁存）；`GPIO0` BOOT 键在正式固件中禁用 |
+| **动力供电红线** | 螺丝刀电机动力电仍必须走**独立外部电源**，严禁从 RM65 末端 1.5A 口或 ESP32/USB 取电 |
+| **启动同步安全** | ESP32 由 USB 常供电；Jetson 节点启动并连接串口后**必须先发 `STOP`** 同步到安全状态 |
+
+#### 状态机与动作时序
+- `BOOT`（等待扭力信号稳定为低 1 s）→ **`WAIT_NEXT`**（首颗待双脉冲，继电器低）
+- **`NEXT`（首颗，`WAIT_NEXT`）**：执行双脉冲（`35 ms` 高 / `100 ms` 低 / `35 ms` 高）完成自动上钉 → 保持低电平进入 **`WAIT_ROTATE`**
+- **延时**：由 **Jetson 侧** 等待 `feed_to_rotate_delay_s`（默认 **`1.0 s`**，可在 `tools_modbus.yaml` 或 UI 专页修改；ESP32 不内置该延时）
+- **`ROTATE`（`WAIT_ROTATE`）**：拉高 `GPIO27` 并持续保持，进入 **`RUNNING`**（转动中，机械臂此时下移打螺丝）
+- **扭力到位**：`GPIO2` 上升沿触发锁存 → **`TORQUE_LATCHED`**（`GPIO27` **保持高电平**不自动拉低，`screwdriver_running=false`，`screwdriver_torque=true`）→ 机械臂上移并移至下一孔上方
+- **`NEXT`（后续孔，`TORQUE_LATCHED`）**：拉低 `GPIO27` 触发自动上钉（**不重复双脉冲**）→ **`WAIT_ROTATE`** → Jetson 延时后再发 `ROTATE`
+
+#### 串口帧与链路安全
+- 命令（Jetson → ESP32）：`PING <seq>` / `NEXT <seq>` / `ROTATE <seq>` / `STOP <seq>` / `STATUS <seq>`
+- 应答/遥测（ESP32 → Jetson）：`ACK <seq> OK|ERR ...`、`STATE <uptime_ms> phase=<PHASE> relay=<0/1> torque=<0/1>`、`EVT <kind> <detail>`
+- **关键安全语义**：
+  - `RUNNING`（扭力未到位）期间拉低 `GPIO27` / 心跳超时：**不送钉，仅停转**并进入 `FAULT`（需 `STOP` 复位）；
+  - `TORQUE_LATCHED`（扭力已到位）期间拉低 `GPIO27`：**会触发自动上钉**；因此链路丢失时保持 `GPIO27` 高电平并标记链路异常，`STOP` 也应在安全位置执行。
 
 ---
 
@@ -214,10 +234,10 @@
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │ Layer 4：工具系统总控节点 (`tool_manager_node`)                               │
 │  ├── 对外 Service：                                                          │
-│  │    • `/tool_manager/quicklink_control`  (lock / unlock / power / status)  │
-│  │    • `/tool_manager/suction_control`    (suck / release / stop)           │
-│  │    • `/tool_manager/gripper_control`    (move / open / close / enable)    │
-│  │    • `/tool_manager/screwdriver_control`(start / stop / reverse)          │
+│  │    • 统一服务 `/tool_manager/control` (`ToolControl.srv`)                 │
+│  │      - quicklink: mount / unmount / lock / unlock / power_on / power_off  │
+│  │      - suction / gripper: suck, release, move, open, close, stop, status  │
+│  │      - screwdriver: next / feed / rotate / stop / status (ESP32 后端)     │
 │  ├── 核心防呆状态机（严格禁止带电热插拔 + 零假数据 NaN 容错）              │
 │  ├── 5~10Hz 定时轮询发布 `/tool_manager/state` (`ToolSystemState.msg`)        │
 │  └── ★ 换工具完成后自动联动：                                                │
@@ -228,7 +248,8 @@
 │  ├── `QuickLinkL2Driver`         (V1.0 / V1.1 固件自动识别 + 细化锁紧校验)   │
 │  ├── `JodellEvs01Driver`         (上电自动 rACT=1 + kPa 真实换算 + 心跳)     │
 │  ├── `ChangingTekGripperDriver`  (YAML 寄存器映射 + 位置/力矩双到达判定)     │
-│  └── `ScrewdriverRelayDriver`    (YAML 寄存器映射 + 最长连续通电看门狗)       │
+│  ├── `Esp32ScrewdriverDriver`    (USB 串口 `115200 8N1` + seq/ACK/心跳/状态) │
+│  └── `ScrewdriverRelayDriver`    (旧 Modbus 继电器，仅 mock/兼容模式使用)    │
 ├──────────────────────────────────────────────────────────────────────────────┤
 │ Layer 2：唯一 RS485 串行互斥总线层 (`ModbusRtuBusClient`)                     │
 │  ├── 全局唯一 `std::mutex` + 事务排队 + 25ms 帧间隔 + 300ms 超时 + 2次重试   │
@@ -258,7 +279,7 @@
 ### 4.3 严禁带电热插拔的状态机切换流程
 
 - **卸载当前工具流程（Safe Unmount）**：
-  1. 若当前挂有活跃工具，先下发**工具安全停止**指令（吸盘关闭抽吸、夹爪停止/确认开合态、螺丝刀停转）；
+  1. 若当前挂有活跃工具，先下发**工具安全停止**指令（吸盘关闭抽吸、夹爪停止/确认开合态、螺丝刀必须通过 ESP32 发 `STOP` 并**确认继电器断开**；若失联则中止卸载报错）；
   2. 向 QuickLink（ID=1）写线圈 `0x0001 = 0x0000`（关闭工具侧 24V），等待并**读回 `0x0001 == 0`** 确认已完全断电（若读回失败或仍带电，**中止并拒绝解锁！**）；
   3. 向 QuickLink（ID=1）写线圈 `0x0000 = 0x0000`（解锁），等待并**读回确认解锁**（V1.1 检查 `0x0005 == 0`）；
   4. 状态机切换 `active_tool_id = "empty_quicklink"`，工具遥测立即置 `NaN` 与 `state_valid = false`。
@@ -269,7 +290,7 @@
   4. 按目标工具类型执行**上电自动初始化**：
      - 吸盘：写 `0x03ED = 0`（确保 485 模式）→ 写 `0x03E8 = 0x0001`（`rACT=1` 自动重新使能）；
      - 夹爪：写 `0x0100 = 1`（自动重新使能）；
-     - 螺丝刀：读取继电器初始态确认处于断开安全状态；
+     - 螺丝刀：挂载锁紧前先发 ESP32 `STOP` 确认继电器断开（失联则中止挂载），上电后重置为“首颗待双脉冲”状态；
   5. 更新 `active_tool_id`，立即自动调用 `/robot_state_aggregator/set_tool_profile`（切换重力补偿）并更新 `rm_task_orchestrator` 的 `tool_profile` / `tcp_offset_xyz`（切换全臂安全防撞包络）。
 
 ### 4.4 无真机验证设计（Mock 虚拟 4 从站测试矩阵）

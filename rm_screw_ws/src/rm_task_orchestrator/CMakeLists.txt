@@ -16,6 +16,7 @@ find_package(std_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(rm_ros_interfaces REQUIRED)
+find_package(rm_screw_interfaces REQUIRED)
 find_package(ament_index_cpp REQUIRED)
 find_package(urdf REQUIRED)
 find_package(kdl_parser REQUIRED)
@@ -61,6 +62,7 @@ ament_target_dependencies(trajectory_recorder_replayer_node
   geometry_msgs
   sensor_msgs
   rm_ros_interfaces
+  rm_screw_interfaces
   ament_index_cpp
 )
 

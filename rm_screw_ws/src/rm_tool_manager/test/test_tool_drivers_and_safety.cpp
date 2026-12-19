@@ -129,6 +129,20 @@ TEST(ToolDriversSafetyTest, JodellSuctionProtocolAndCommTimeout)
   std::this_thread::sleep_for(std::chrono::milliseconds(1050));
   ASSERT_TRUE(suction.poll_status().ok);
   EXPECT_NE((suction.state().fault_code & (1 << 2)), 0);
+
+  // clear_fault clears latched fault and re-enables
+  ASSERT_TRUE(suction.clear_fault().ok);
+  EXPECT_TRUE(suction.state().activated);
+  EXPECT_EQ(suction.state().fault_code, 0);
+
+  // wait_done=true returns ok when workpiece present
+  mock->set_suction_workpiece_present(true);
+  ASSERT_TRUE(suction.suck(55, 25, 10, true).ok);
+  EXPECT_TRUE(suction.state().attached);
+
+  // wait_done=true fails when no workpiece present
+  mock->set_suction_workpiece_present(false);
+  EXPECT_FALSE(suction.suck(55, 25, 1, true).ok);
 }
 
 TEST(ToolDriversSafetyTest, ChangingTekGripper32BitAndGrasp)
@@ -161,6 +175,62 @@ TEST(ToolDriversSafetyTest, ChangingTekGripper32BitAndGrasp)
   ASSERT_TRUE(gripper.poll_status().ok);
   EXPECT_FALSE(gripper.state().grasped);
   EXPECT_EQ(gripper.state().alarm_code, 0x20);
+}
+
+TEST(ToolDriversSafetyTest, Ctag2f90d0400ForceGraspEmptyAndCalibration)
+{
+  auto cfg = ToolSystemConfig::defaults();
+  cfg.quicklink.slave_id = 83;
+  cfg.gripper.slave_id = 1;
+  cfg.gripper.feedback_mode = "ctag2f90d_0400";
+  cfg.gripper.open_position_mm = 0.0;
+  cfg.gripper.close_position_mm = 90.0;
+  cfg.gripper.empty_close_margin_mm = 2.0;
+  cfg.gripper.power_on_calibration_ms = 800;
+  cfg.gripper.settle_window_ms = 120;
+  cfg.gripper.move_timeout_ms = 1500;
+
+  auto mock = std::make_shared<MockModbusTransport>(cfg);
+  mock->set_physical_mounted_tool(PhysicalTool::GRIPPER_90D);
+  auto bus = std::make_shared<ModbusRtuBus>(mock, 1, 100, 1);
+
+  QuickLinkL2Driver ql(bus, cfg.quicklink);
+  ChangingTekGripperDriver gripper(bus, cfg.gripper);
+
+  ASSERT_TRUE(ql.lock().ok);
+
+  // Power-on calibration retry tolerance: first 2 polls timeout, then succeeds.
+  mock->inject_next_bus_error(BusError::TIMEOUT, 2);
+  ASSERT_TRUE(gripper.initialize_after_power_on().ok);
+  EXPECT_TRUE(mock->is_gripper_enabled());
+
+  // Move open to 0.0 mm
+  ASSERT_TRUE(gripper.open(40, 40, true).ok);
+  EXPECT_NEAR(gripper.state().position_mm, 0.0, 0.1);
+  EXPECT_FALSE(gripper.state().grasped);
+  EXPECT_FALSE(gripper.state().empty_grasp);
+
+  // Force grasp with object (25mm wide -> stops at 65.0 mm)
+  mock->set_gripper_object_width_mm(25.0);
+  const auto g_ok = gripper.grasp_with_force(35, 30, -1.0, -1.0, true);
+  ASSERT_TRUE(g_ok.ok) << g_ok.message;
+  EXPECT_TRUE(gripper.state().grasped);
+  EXPECT_FALSE(gripper.state().empty_grasp);
+  EXPECT_EQ(gripper.state().state_name, "GRASPED");
+  EXPECT_NEAR(gripper.state().position_mm, 65.0, 0.2);
+
+  // Reopen, remove object -> force grasp closes empty at 90.0 mm -> EMPTY_GRASP failure
+  ASSERT_TRUE(gripper.open(40, 40, true).ok);
+  mock->set_gripper_object_width_mm(-1.0);
+  const auto g_empty = gripper.grasp_with_force(35, 30, -1.0, -1.0, true);
+  EXPECT_FALSE(g_empty.ok);
+  EXPECT_FALSE(gripper.state().grasped);
+  EXPECT_TRUE(gripper.state().empty_grasp);
+  EXPECT_EQ(gripper.state().state_name, "EMPTY_GRASP");
+  EXPECT_NEAR(gripper.state().position_mm, 90.0, 0.2);
+
+  // Alarm reset helper still works cleanly
+  ASSERT_TRUE(gripper.clear_alarm().ok);
 }
 
 TEST(ToolDriversSafetyTest, ScrewdriverWatchdogAutoStopAndMaxClamp)

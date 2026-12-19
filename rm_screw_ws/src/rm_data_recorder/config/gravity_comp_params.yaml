@@ -1,40 +1,89 @@
-# Gravity compensation parameters per tool profile.
-# Manually calibrated via:
-#   ros2 run rm_data_recorder gravity_calibration --ros-args -p tool_profile:=<name>
 profiles:
   empty_quicklink:
-    calibrated: false
-    force_bias: [0.0, 0.0, 0.0]
-    gravity_base: [0.0, 0.0, 0.0]
-    com_sensor: [0.0, 0.0, 0.0]
-    torque_bias: [0.0, 0.0, 0.0]
-    residual_force_rms: 0.0
-    residual_torque_rms: 0.0
-    calibrated_at: ""
+    calibrated: true
+    force_bias:
+    - 3.48919525
+    - -6.10388742
+    - 1.44343474
+    gravity_base:
+    - -0.00311407
+    - 0.00570769
+    - -5.32739468
+    com_sensor:
+    - -0.00067772
+    - -0.00093877
+    - 0.03029699
+    torque_bias:
+    - -0.15163351
+    - -0.07704201
+    - 0.14325665
+    estimated_mass_kg: 0.543243
+    residual_force_rms: 0.101618
+    residual_torque_rms: 0.004817
+    calibrated_at: '2026-12-19T22:12:59+08:00'
   suction_evs01:
-    calibrated: false
-    force_bias: [0.0, 0.0, 0.0]
-    gravity_base: [0.0, 0.0, 0.0]
-    com_sensor: [0.0, 0.0, 0.0]
-    torque_bias: [0.0, 0.0, 0.0]
-    residual_force_rms: 0.0
-    residual_torque_rms: 0.0
-    calibrated_at: ""
+    calibrated: true
+    force_bias:
+    - 3.49682769
+    - -6.04249973
+    - 1.51245032
+    gravity_base:
+    - 0.06495971
+    - 0.03546983
+    - -11.13313191
+    com_sensor:
+    - -0.0018272
+    - -0.00019503
+    - 0.07881881
+    torque_bias:
+    - -0.14780015
+    - -0.07468431
+    - 0.14782548
+    estimated_mass_kg: 1.135289
+    residual_force_rms: 0.192823
+    residual_torque_rms: 0.013345
+    calibrated_at: '2026-12-19T21:02:48+08:00'
   gripper_90d:
-    calibrated: false
-    force_bias: [0.0, 0.0, 0.0]
-    gravity_base: [0.0, 0.0, 0.0]
-    com_sensor: [0.0, 0.0, 0.0]
-    torque_bias: [0.0, 0.0, 0.0]
-    residual_force_rms: 0.0
-    residual_torque_rms: 0.0
-    calibrated_at: ""
+    calibrated: true
+    force_bias:
+    - 3.53939961
+    - -6.13855645
+    - 1.53447482
+    gravity_base:
+    - 0.0098151
+    - -0.009674
+    - -15.74234395
+    com_sensor:
+    - -0.00104326
+    - -0.00013809
+    - 0.10613396
+    torque_bias:
+    - -0.15272077
+    - -0.07686688
+    - 0.14296585
+    estimated_mass_kg: 1.605273
+    residual_force_rms: 0.335701
+    residual_torque_rms: 0.02042
+    calibrated_at: '2026-12-19T22:23:07+08:00'
   screwdriver:
-    calibrated: false
-    force_bias: [0.0, 0.0, 0.0]
-    gravity_base: [0.0, 0.0, 0.0]
-    com_sensor: [0.0, 0.0, 0.0]
-    torque_bias: [0.0, 0.0, 0.0]
-    residual_force_rms: 0.0
-    residual_torque_rms: 0.0
-    calibrated_at: ""
+    calibrated: true
+    force_bias:
+    - 3.50847418
+    - -6.0949812
+    - 1.49678663
+    gravity_base:
+    - 0.31845007
+    - -0.43781519
+    - -20.36763836
+    com_sensor:
+    - 0.04642684
+    - -0.01914051
+    - 0.07862389
+    torque_bias:
+    - -0.15071814
+    - -0.07619773
+    - 0.14468266
+    estimated_mass_kg: 2.077655
+    residual_force_rms: 0.214847
+    residual_torque_rms: 0.080583
+    calibrated_at: '2026-12-19T23:01:52+08:00'

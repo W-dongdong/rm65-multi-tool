@@ -29,12 +29,147 @@ def _atomic_yaml_write(path: Path, data: Dict[str, Any]) -> None:
         raise
 
 
+def _atomic_json_write(path: Path, data: Dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, ensure_ascii=False, indent=2)
+            fh.write("\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, str(path))
+    except Exception:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+        raise
+
+
 def _load_yaml_dict(path: Path) -> Dict[str, Any]:
     if not path.is_file():
         return {}
     with open(path, "r", encoding="utf-8") as fh:
         obj = yaml.safe_load(fh)
     return obj if isinstance(obj, dict) else {}
+
+
+VALID_CP_TASKS = ("none", "pick", "place", "screw", "change_tool", "wait")
+VALID_CP_TOOLS = ("any", "empty_quicklink", "suction_evs01", "gripper_90d", "screwdriver")
+VALID_CP_ACTIONS = (
+    "none", "wait",
+    "suck", "release", "stop",
+    "grasp", "open", "move", "close",
+    "next", "feed", "rotate", "wait_torque",
+    "mount_auto", "unmount",
+)
+VALID_CP_HOLD_MONITORS = ("none", "suction_attached", "gripper_grasped")
+VALID_CP_ON_FAIL = ("return_start_abort", "pause", "continue")
+
+
+def _sanitize_tool_params(raw: Any) -> Dict[str, Any]:
+    if not isinstance(raw, dict):
+        return {}
+    out: Dict[str, Any] = {}
+    for k, v in raw.items():
+        ks = str(k).strip()
+        if not ks:
+            continue
+        if isinstance(v, bool):
+            out[ks] = v
+        elif isinstance(v, int):
+            out[ks] = v
+        elif isinstance(v, float):
+            if math.isfinite(v):
+                out[ks] = round(v, 4)
+        elif isinstance(v, str):
+            out[ks] = v.strip()[:64]
+    if "target_vacuum_pct" in out:
+        try:
+            out["target_vacuum_pct"] = max(1, min(70, int(round(float(out["target_vacuum_pct"])))))
+        except (TypeError, ValueError):
+            out.pop("target_vacuum_pct", None)
+    if "min_vacuum_pct" in out:
+        try:
+            out["min_vacuum_pct"] = max(0, min(70, int(round(float(out["min_vacuum_pct"])))))
+        except (TypeError, ValueError):
+            out.pop("min_vacuum_pct", None)
+    if "target_vacuum_pct" in out and "min_vacuum_pct" in out:
+        if out["min_vacuum_pct"] > out["target_vacuum_pct"]:
+            out["min_vacuum_pct"] = out["target_vacuum_pct"]
+    if "timeout_s" in out:
+        try:
+            out["timeout_s"] = round(max(0.1, min(25.5, float(out["timeout_s"]))), 2)
+        except (TypeError, ValueError):
+            out.pop("timeout_s", None)
+    if "force_pct" in out:
+        try:
+            out["force_pct"] = max(1, min(100, int(round(float(out["force_pct"])))))
+        except (TypeError, ValueError):
+            out.pop("force_pct", None)
+    if "speed_pct" in out:
+        try:
+            out["speed_pct"] = max(1, min(100, int(round(float(out["speed_pct"])))))
+        except (TypeError, ValueError):
+            out.pop("speed_pct", None)
+    if "position_mm" in out:
+        try:
+            out["position_mm"] = round(max(0.0, min(90.0, float(out["position_mm"]))), 2)
+        except (TypeError, ValueError):
+            out.pop("position_mm", None)
+    if "wait_s" in out:
+        try:
+            out["wait_s"] = round(max(0.0, min(60.0, float(out["wait_s"]))), 2)
+        except (TypeError, ValueError):
+            out.pop("wait_s", None)
+    return out
+
+
+def normalize_checkpoint_tool_fields(wp: Dict[str, Any]) -> Dict[str, Any]:
+    """Ensure a checkpoint dict carries validated, flat task & tool metadata."""
+    out = dict(wp)
+    task = str(out.get("task") or "none").strip()
+    out["task"] = task if task in VALID_CP_TASKS else "none"
+
+    tool = str(out.get("tool") or "any").strip()
+    out["tool"] = tool if tool in VALID_CP_TOOLS else "any"
+
+    action = str(out.get("tool_action") or "none").strip()
+    out["tool_action"] = action if action in VALID_CP_ACTIONS else "none"
+
+    out["tool_params"] = _sanitize_tool_params(out.get("tool_params"))
+
+    hold = str(out.get("hold_monitor") or "none").strip()
+    out["hold_monitor"] = hold if hold in VALID_CP_HOLD_MONITORS else "none"
+
+    on_fail = str(out.get("on_fail") or "return_start_abort").strip()
+    out["on_fail"] = on_fail if on_fail in VALID_CP_ON_FAIL else "return_start_abort"
+
+    try:
+        dwell = float(out.get("dwell_s", 0.0))
+        if not math.isfinite(dwell):
+            dwell = 0.0
+    except (TypeError, ValueError):
+        dwell = 0.0
+    out["dwell_s"] = round(max(0.0, min(60.0, dwell)), 2)
+
+    role = str(out.get("role") or "checkpoint")
+    if "stop_at_point" in wp:
+        out["stop_at_point"] = bool(wp.get("stop_at_point") or role == "end")
+    else:
+        out["stop_at_point"] = bool(role in ("start", "end") or out["tool_action"] != "none")
+
+    snap = out.get("tool_snapshot")
+    if isinstance(snap, dict):
+        clean_snap: Dict[str, Any] = {}
+        for sk, sv in snap.items():
+            if isinstance(sv, float) and not math.isfinite(sv):
+                clean_snap[str(sk)] = None
+            else:
+                clean_snap[str(sk)] = sv
+        out["tool_snapshot"] = clean_snap
+    elif "tool_snapshot" in out:
+        out.pop("tool_snapshot", None)
+    return out
 
 
 class YamlConfigStore:
@@ -73,11 +208,45 @@ class YamlConfigStore:
         return {
             "spacemouse": sm_raw.get("spacemouse_teleop_node", {}).get("ros__parameters", {}),
             "orchestrator": or_raw.get("trajectory_recorder_replayer_node", {}).get("ros__parameters", {}),
+            # [TEMP_BENCH_BYPASS] Remove after bench testing.
+            "tool_manager": {
+                "bench_bypass_interlocks": False,
+                "screwdriver_bench_mode": False,
+            },
             "tools": {
                 "tcp_offsets_m": tl_raw.get("tcp_offsets_m", {}),
                 "screwdriver_max_run_duration_s": (
                     tl_raw.get("screwdriver", {}).get("max_run_duration_s", 6.0)
                 ),
+                "screwdriver": {
+                    "backend": str(tl_raw.get("screwdriver", {}).get("backend", "auto")),
+                    "serial_port": str(tl_raw.get("screwdriver", {}).get("serial_port", "/dev/ttyUSB0")),
+                    "baudrate": int(tl_raw.get("screwdriver", {}).get("baudrate", 115200)),
+                    "feed_to_rotate_delay_s": float(tl_raw.get("screwdriver", {}).get("feed_to_rotate_delay_s", 1.0)),
+                    "pulse_on_ms": int(tl_raw.get("screwdriver", {}).get("pulse_on_ms", 35)),
+                    "pulse_gap_ms": int(tl_raw.get("screwdriver", {}).get("pulse_gap_ms", 100)),
+                    "command_timeout_ms": int(tl_raw.get("screwdriver", {}).get("command_timeout_ms", 300)),
+                    "command_retries": int(tl_raw.get("screwdriver", {}).get("command_retries", 2)),
+                    "link_timeout_ms": int(tl_raw.get("screwdriver", {}).get("link_timeout_ms", 500)),
+                    "heartbeat_hz": float(tl_raw.get("screwdriver", {}).get("heartbeat_hz", 8.0)),
+                    "supports_reverse": bool(tl_raw.get("screwdriver", {}).get("supports_reverse", False)),
+                    "max_run_duration_s": float(tl_raw.get("screwdriver", {}).get("max_run_duration_s", 6.0)),
+                    "default_run_duration_s": float(tl_raw.get("screwdriver", {}).get("default_run_duration_s", 2.5)),
+                },
+                "suction_evs01": {
+                    "default_target_vacuum_pct": int(tl_raw.get("suction_evs01", {}).get("default_target_vacuum_pct", 60)),
+                    "default_min_vacuum_pct": int(tl_raw.get("suction_evs01", {}).get("default_min_vacuum_pct", 30)),
+                    "default_timeout_100ms": int(tl_raw.get("suction_evs01", {}).get("default_timeout_100ms", 30)),
+                    "max_vacuum_pct": int(tl_raw.get("suction_evs01", {}).get("max_vacuum_pct", 70)),
+                },
+                "gripper_90d": {
+                    "default_speed_pct": int(tl_raw.get("gripper_90d", {}).get("default_speed_pct", 40)),
+                    "default_force_pct": int(tl_raw.get("gripper_90d", {}).get("default_force_pct", 40)),
+                    "empty_close_margin_mm": float(tl_raw.get("gripper_90d", {}).get("empty_close_margin_mm", 2.0)),
+                    "max_stroke_mm": float(tl_raw.get("gripper_90d", {}).get("max_stroke_mm", 90.0)),
+                    "open_position_mm": float(tl_raw.get("gripper_90d", {}).get("open_position_mm", 0.0)),
+                    "close_position_mm": float(tl_raw.get("gripper_90d", {}).get("close_position_mm", 90.0)),
+                },
             },
         }
 
@@ -153,10 +322,154 @@ class YamlConfigStore:
                 sd = root.setdefault("screwdriver", {})
                 sd["max_run_duration_s"] = float(updates["screwdriver_max_run_duration_s"])
                 written["screwdriver.max_run_duration_s"] = sd["max_run_duration_s"]
+            if "screwdriver" in updates and isinstance(updates["screwdriver"], dict):
+                sd_in = updates["screwdriver"]
+                sd = root.setdefault("screwdriver", {})
+                if "backend" in sd_in:
+                    be = str(sd_in["backend"]).strip()
+                    if be not in ("auto", "esp32_serial", "modbus_relay"):
+                        return {"ok": False, "message": f"非法 screwdriver.backend: {be}"}
+                    sd["backend"] = be
+                    written["screwdriver.backend"] = be
+                if "serial_port" in sd_in:
+                    sp = str(sd_in["serial_port"]).strip()
+                    if not sp:
+                        return {"ok": False, "message": "screwdriver.serial_port 不能为空"}
+                    sd["serial_port"] = sp
+                    written["screwdriver.serial_port"] = sp
+                int_bounds = {
+                    "baudrate": (1200, 2000000),
+                    "pulse_on_ms": (5, 1000),
+                    "pulse_gap_ms": (10, 5000),
+                    "command_timeout_ms": (50, 5000),
+                    "command_retries": (0, 10),
+                    "link_timeout_ms": (100, 10000),
+                }
+                for key, (lo, hi) in int_bounds.items():
+                    if key in sd_in:
+                        val_i = int(sd_in[key])
+                        if not (lo <= val_i <= hi):
+                            return {"ok": False, "message": f"screwdriver.{key}={val_i} 超出范围 [{lo}, {hi}]"}
+                        sd[key] = val_i
+                        written[f"screwdriver.{key}"] = val_i
+                flt_bounds = {
+                    "feed_to_rotate_delay_s": (0.0, 10.0),
+                    "heartbeat_hz": (0.5, 50.0),
+                    "max_run_duration_s": (0.1, 60.0),
+                    "default_run_duration_s": (0.1, 60.0),
+                }
+                for key, (lo, hi) in flt_bounds.items():
+                    if key in sd_in:
+                        val_f = float(sd_in[key])
+                        if not math.isfinite(val_f) or not (lo <= val_f <= hi):
+                            return {"ok": False, "message": f"screwdriver.{key}={val_f} 超出范围 [{lo}, {hi}]"}
+                        sd[key] = val_f
+                        written[f"screwdriver.{key}"] = val_f
+                if "supports_reverse" in sd_in:
+                    sd["supports_reverse"] = bool(sd_in["supports_reverse"])
+                    written["screwdriver.supports_reverse"] = sd["supports_reverse"]
+            if "suction_evs01" in updates and isinstance(updates["suction_evs01"], dict):
+                suc_in = updates["suction_evs01"]
+                suc = root.setdefault("suction_evs01", {})
+                max_vac = int(suc.get("max_vacuum_pct", 70))
+                if "max_vacuum_pct" in suc_in:
+                    mv = int(suc_in["max_vacuum_pct"])
+                    if not (10 <= mv <= 90):
+                        return {"ok": False, "message": f"suction_evs01.max_vacuum_pct={mv} 超出范围 [10, 90]"}
+                    max_vac = mv
+                    suc["max_vacuum_pct"] = mv
+                    written["suction_evs01.max_vacuum_pct"] = mv
+                target_vac = int(suc.get("default_target_vacuum_pct", 60))
+                min_vac = int(suc.get("default_min_vacuum_pct", 30))
+                if "default_target_vacuum_pct" in suc_in:
+                    tv = int(suc_in["default_target_vacuum_pct"])
+                    if not (1 <= tv <= max_vac):
+                        return {"ok": False, "message": f"suction_evs01.default_target_vacuum_pct={tv} 超出范围 [1, {max_vac}]"}
+                    target_vac = tv
+                if "default_min_vacuum_pct" in suc_in:
+                    mn = int(suc_in["default_min_vacuum_pct"])
+                    if not (0 <= mn <= max_vac):
+                        return {"ok": False, "message": f"suction_evs01.default_min_vacuum_pct={mn} 超出范围 [0, {max_vac}]"}
+                    min_vac = mn
+                if min_vac > target_vac:
+                    return {"ok": False, "message": f"suction_evs01 最小保压({min_vac}%) 不能大于目标真空度({target_vac}%)"}
+                if "default_target_vacuum_pct" in suc_in:
+                    suc["default_target_vacuum_pct"] = target_vac
+                    written["suction_evs01.default_target_vacuum_pct"] = target_vac
+                if "default_min_vacuum_pct" in suc_in:
+                    suc["default_min_vacuum_pct"] = min_vac
+                    written["suction_evs01.default_min_vacuum_pct"] = min_vac
+                if "default_timeout_100ms" in suc_in:
+                    to_i = int(suc_in["default_timeout_100ms"])
+                    if not (1 <= to_i <= 255):
+                        return {"ok": False, "message": f"suction_evs01.default_timeout_100ms={to_i} 超出范围 [1, 255]"}
+                    suc["default_timeout_100ms"] = to_i
+                    written["suction_evs01.default_timeout_100ms"] = to_i
+            if "gripper_90d" in updates and isinstance(updates["gripper_90d"], dict):
+                grp_in = updates["gripper_90d"]
+                grp = root.setdefault("gripper_90d", {})
+                for key, (lo, hi) in {
+                    "default_speed_pct": (1, 100),
+                    "default_force_pct": (1, 100),
+                }.items():
+                    if key in grp_in:
+                        val_i = int(grp_in[key])
+                        if not (lo <= val_i <= hi):
+                            return {"ok": False, "message": f"gripper_90d.{key}={val_i} 超出范围 [{lo}, {hi}]"}
+                        grp[key] = val_i
+                        written[f"gripper_90d.{key}"] = val_i
+                if "empty_close_margin_mm" in grp_in:
+                    val_f = float(grp_in["empty_close_margin_mm"])
+                    if not math.isfinite(val_f) or not (0.2 <= val_f <= 20.0):
+                        return {"ok": False, "message": f"gripper_90d.empty_close_margin_mm={val_f} 超出范围 [0.2, 20.0]"}
+                    grp["empty_close_margin_mm"] = val_f
+                    written["gripper_90d.empty_close_margin_mm"] = val_f
             if not written:
                 return {"ok": False, "message": "无有效工具配置参数可保存"}
             _atomic_yaml_write(path, root)
-            return {"ok": True, "path": str(path), "written": written, "message": f"已写回 {path.name}"}
+            install_path = (
+                self.ws_src.parent
+                / "install"
+                / "rm_tool_manager"
+                / "share"
+                / "rm_tool_manager"
+                / "config"
+                / "tools_modbus.yaml"
+            )
+            synced_install = False
+            if install_path.parent.is_dir():
+                _atomic_yaml_write(install_path, root)
+                synced_install = True
+            msg = f"已写回 {path.name}" + ("（已同步 install/，重启 tool_manager 生效）" if synced_install else "")
+            return {"ok": True, "path": str(path), "written": written, "synced_install": synced_install, "message": msg}
+
+    @staticmethod
+    def list_serial_ports() -> List[Dict[str, str]]:
+        """Read-only scan of USB serial device paths without opening them."""
+        found: List[Dict[str, str]] = []
+        seen_paths = set()
+        for pattern_dir in ("/dev/serial/by-id", "/dev"):
+            d = Path(pattern_dir)
+            if not d.is_dir():
+                continue
+            try:
+                entries = sorted(d.iterdir())
+            except OSError:
+                continue
+            for p in entries:
+                name = p.name
+                if pattern_dir == "/dev" and not (name.startswith("ttyUSB") or name.startswith("ttyACM")):
+                    continue
+                p_str = str(p)
+                if p_str in seen_paths:
+                    continue
+                seen_paths.add(p_str)
+                try:
+                    target = str(p.resolve()) if p.is_symlink() else p_str
+                except OSError:
+                    target = p_str
+                found.append({"path": p_str, "target": target, "kind": "by-id" if pattern_dir.endswith("by-id") else "tty"})
+        return found
 
         return {"ok": False, "message": f"未知参数分组: {group}"}
 
@@ -480,6 +793,7 @@ class YamlConfigStore:
         wp_csv = target / "waypoints_data.csv"
         wp_yaml = target / "waypoints.yaml"
         taught_json = target / "taught_waypoints.json"
+        rich_wps: List[Dict[str, Any]] = []
         meta: Dict[str, Any] = {}
         meta_file = target / "trajectory_meta.yaml"
         if meta_file.is_file():
@@ -494,6 +808,11 @@ class YamlConfigStore:
                         meta["plan_metrics"] = tobj["plan_metrics"]
                         if duration_sec is None and "duration_sec" in tobj["plan_metrics"]:
                             duration_sec = float(tobj["plan_metrics"]["duration_sec"])
+                    for item in (tobj.get("checkpoints") or []):
+                        if isinstance(item, dict):
+                            rich_wps.append(item)
+                    if isinstance(tobj.get("endpoint"), dict):
+                        rich_wps.append(tobj["endpoint"])
             except Exception:
                 pass
 
@@ -515,40 +834,35 @@ class YamlConfigStore:
                             tcp_mm = [round(float(row["x"]) * 1000.0, 2), round(float(row["y"]) * 1000.0, 2), round(float(row["z"]) * 1000.0, 2)]
                         except ValueError:
                             pass
-                    waypoints.append(
-                        {
-                            "name": str(row.get("name") or row.get("waypoint_name") or f"wp{i + 1}"),
-                            "role": str(row.get("role") or "checkpoint"),
-                            "motion_type": str(row.get("motion_type") or "joint_scurve"),
-                            "tool_action": str(row.get("tool_action") or "none"),
-                            "q": q,
-                            "joints_deg": [round(math.degrees(v), 2) for v in q],
-                            "tcp_mm": tcp_mm,
-                        }
-                    )
+                    base_wp: Dict[str, Any] = {
+                        "name": str(row.get("name") or row.get("waypoint_name") or f"wp{i + 1}"),
+                        "role": str(row.get("role") or "checkpoint"),
+                        "motion_type": str(row.get("motion_type") or "joint_scurve"),
+                        "stop_at_point": str(row.get("stop_at_point", "0")) in ("1", "true", "True"),
+                        "tool_action": str(row.get("tool_action") or "none"),
+                        "q": q,
+                        "joints_deg": [round(math.degrees(v), 2) for v in q],
+                        "tcp_mm": tcp_mm,
+                    }
+                    if i < len(rich_wps):
+                        rw = rich_wps[i]
+                        for rk in ("name", "motion_type", "stop_at_point", "task", "tool", "tool_action", "tool_params", "hold_monitor", "on_fail", "dwell_s", "tool_snapshot"):
+                            if rk in rw:
+                                base_wp[rk] = rw[rk]
+                    waypoints.append(normalize_checkpoint_tool_fields(base_wp))
         elif taught_json.is_file():
-            try:
-                tobj = json.loads(taught_json.read_text(encoding="utf-8"))
-                raw_list = list(tobj.get("checkpoints") or [])
-                if isinstance(tobj.get("endpoint"), dict):
-                    raw_list.append(tobj["endpoint"])
-                for i, wp in enumerate(raw_list):
-                    q_raw = wp.get("joints_rad") or wp.get("q")
-                    if isinstance(q_raw, list) and len(q_raw) >= 6:
-                        q = [float(v) for v in q_raw[:6]]
-                        waypoints.append(
-                            {
-                                "name": str(wp.get("name") or f"wp{i + 1}"),
-                                "role": str(wp.get("role") or "checkpoint"),
-                                "motion_type": str(wp.get("motion_type") or "joint_scurve"),
-                                "tool_action": str(wp.get("tool_action") or "none"),
-                                "q": q,
-                                "joints_deg": [round(math.degrees(v), 2) for v in q],
-                                "tcp_mm": wp.get("tcp_mm"),
-                            }
-                        )
-            except Exception:
-                pass
+            for i, wp in enumerate(rich_wps):
+                q_raw = wp.get("joints_rad") or wp.get("q")
+                if isinstance(q_raw, list) and len(q_raw) >= 6:
+                    q = [float(v) for v in q_raw[:6]]
+                    base_wp = dict(wp)
+                    base_wp["name"] = str(wp.get("name") or f"wp{i + 1}")
+                    base_wp["role"] = str(wp.get("role") or "checkpoint")
+                    base_wp["motion_type"] = str(wp.get("motion_type") or "joint_scurve")
+                    base_wp["q"] = q
+                    base_wp["joints_deg"] = [round(math.degrees(v), 2) for v in q]
+                    base_wp["tcp_mm"] = wp.get("tcp_mm")
+                    waypoints.append(normalize_checkpoint_tool_fields(base_wp))
         elif wp_yaml.is_file():
             obj = _load_yaml_dict(wp_yaml)
             for i, wp in enumerate(obj.get("waypoints", []) if isinstance(obj.get("waypoints"), list) else []):
@@ -630,16 +944,15 @@ class YamlConfigStore:
             csv_lines.append(",".join(row))
         (out_dir / "waypoints_data.csv").write_text("\n".join(csv_lines) + "\n", encoding="utf-8")
 
+        norm_cps = [normalize_checkpoint_tool_fields(cp) for cp in (checkpoints or []) if isinstance(cp, dict)]
+        norm_ep = normalize_checkpoint_tool_fields(endpoint) if isinstance(endpoint, dict) else None
         meta = {
             "session_name": safe_name,
             "saved_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-            "checkpoints": list(checkpoints or []),
-            "endpoint": dict(endpoint) if isinstance(endpoint, dict) else None,
+            "checkpoints": norm_cps,
+            "endpoint": norm_ep,
         }
-        (out_dir / "taught_waypoints.json").write_text(
-            json.dumps(meta, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
+        _atomic_json_write(out_dir / "taught_waypoints.json", meta)
 
         planned = False
         plan_metrics: Optional[Dict[str, Any]] = None
@@ -665,6 +978,129 @@ class YamlConfigStore:
             "name": safe_name,
             "count": len(all_wps),
             "message": msg,
+        }
+
+    def update_trajectory_waypoint(
+        self,
+        traj_dir: str,
+        index: int,
+        updates: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        if not traj_dir:
+            return {"ok": False, "message": "未指定轨迹目录"}
+        root_resolved = self.trajectories_root.resolve()
+        target = Path(os.path.expanduser(traj_dir)).resolve()
+        try:
+            target.relative_to(root_resolved)
+        except ValueError:
+            return {"ok": False, "message": "轨迹目录超出允许范围"}
+        if not target.is_dir():
+            return {"ok": False, "message": f"轨迹目录不存在: {target.name}"}
+
+        taught_json = target / "taught_waypoints.json"
+        wp_csv = target / "waypoints_data.csv"
+        doc: Dict[str, Any]
+        if taught_json.is_file():
+            doc = json.loads(taught_json.read_text(encoding="utf-8"))
+            if not isinstance(doc, dict):
+                doc = {}
+        else:
+            doc = {
+                "session_name": target.name,
+                "saved_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                "checkpoints": [],
+                "endpoint": None,
+            }
+            if wp_csv.is_file():
+                synth: List[Dict[str, Any]] = []
+                with open(wp_csv, "r", encoding="utf-8") as fh:
+                    reader = csv.DictReader(fh)
+                    for i, row in enumerate(reader):
+                        q = self._extract_q6(row)
+                        if q is None:
+                            continue
+                        tcp_mm = [0.0, 0.0, 0.0]
+                        if all(k in row and str(row[k]).strip() != "" for k in ("x_m", "y_m", "z_m")):
+                            try:
+                                tcp_mm = [round(float(row["x_m"]) * 1000.0, 2), round(float(row["y_m"]) * 1000.0, 2), round(float(row["z_m"]) * 1000.0, 2)]
+                            except ValueError:
+                                pass
+                        elif all(k in row and str(row[k]).strip() != "" for k in ("x", "y", "z")):
+                            try:
+                                tcp_mm = [round(float(row["x"]) * 1000.0, 2), round(float(row["y"]) * 1000.0, 2), round(float(row["z"]) * 1000.0, 2)]
+                            except ValueError:
+                                pass
+                        synth.append(normalize_checkpoint_tool_fields({
+                            "name": str(row.get("name") or f"wp{i + 1}"),
+                            "role": str(row.get("role") or "checkpoint"),
+                            "motion_type": str(row.get("motion_type") or "joint_scurve"),
+                            "stop_at_point": str(row.get("stop_at_point", "0")) in ("1", "true", "True"),
+                            "tool_action": str(row.get("tool_action") or "none"),
+                            "joints_rad": q,
+                            "joints_deg": [round(math.degrees(v), 3) for v in q],
+                            "tcp_mm": tcp_mm,
+                        }))
+                if synth and synth[-1].get("role") == "end":
+                    doc["endpoint"] = synth[-1]
+                    doc["checkpoints"] = synth[:-1]
+                else:
+                    doc["checkpoints"] = synth
+
+        cps = [cp for cp in (doc.get("checkpoints") or []) if isinstance(cp, dict)]
+        ep = doc.get("endpoint") if isinstance(doc.get("endpoint"), dict) else None
+        total = len(cps) + (1 if ep is not None else 0)
+        idx = int(index)
+        if idx < 0 or idx >= total:
+            return {"ok": False, "message": f"检查点索引越界: {idx}"}
+
+        allowed = ("name", "motion_type", "stop_at_point", "task", "tool", "tool_action", "tool_params", "hold_monitor", "on_fail", "dwell_s", "tool_snapshot")
+        is_end = (ep is not None and idx == len(cps))
+        cur = dict(ep if is_end else cps[idx])
+        for k in allowed:
+            if k in updates:
+                cur[k] = updates[k]
+        if "tool_action" in updates and "stop_at_point" not in updates and cur.get("tool_action") != "none":
+            cur["stop_at_point"] = True
+        norm_wp = normalize_checkpoint_tool_fields(cur)
+        if is_end:
+            doc["endpoint"] = norm_wp
+        else:
+            cps[idx] = norm_wp
+            doc["checkpoints"] = cps
+        _atomic_json_write(taught_json, doc)
+
+        # Keep waypoints_data.csv tool_action / stop_at_point / name in sync if present
+        if wp_csv.is_file():
+            try:
+                with open(wp_csv, "r", encoding="utf-8", newline="") as fh:
+                    reader = csv.DictReader(fh)
+                    fieldnames = list(reader.fieldnames or [])
+                    rows = list(reader)
+                if idx < len(rows) and fieldnames:
+                    if "name" in fieldnames:
+                        rows[idx]["name"] = str(norm_wp.get("name", rows[idx].get("name", "")))
+                    if "tool_action" in fieldnames:
+                        rows[idx]["tool_action"] = str(norm_wp.get("tool_action", "none"))
+                    if "stop_at_point" in fieldnames:
+                        rows[idx]["stop_at_point"] = "1" if norm_wp.get("stop_at_point") else "0"
+                    if "motion_type" in fieldnames:
+                        rows[idx]["motion_type"] = str(norm_wp.get("motion_type", "joint_scurve"))
+                    fd, tmp_name = tempfile.mkstemp(prefix=wp_csv.name + ".", suffix=".tmp", dir=str(wp_csv.parent))
+                    with os.fdopen(fd, "w", encoding="utf-8", newline="") as out_fh:
+                        writer = csv.DictWriter(out_fh, fieldnames=fieldnames)
+                        writer.writeheader()
+                        writer.writerows(rows)
+                        out_fh.flush()
+                        os.fsync(out_fh.fileno())
+                    os.replace(tmp_name, str(wp_csv))
+            except Exception:
+                pass
+
+        return {
+            "ok": True,
+            "index": idx,
+            "waypoint": norm_wp,
+            "message": f"已更新 {target.name} 中 {norm_wp.get('name', f'wp{idx + 1}')} 的任务/工具状态",
         }
 
     def list_recordings(self) -> List[Dict[str, Any]]:

@@ -222,3 +222,116 @@ def update_gravity_yaml(
     finally:
         if os.path.exists(tmp_path):
             os.remove(tmp_path)
+
+
+def estimate_sensor_bias_from_yaml(
+    yaml_path: str,
+    ref_profiles: Sequence[str] = ("empty_quicklink", "suction_evs01", "gripper_90d"),
+) -> Tuple[List[float], List[float], List[str]]:
+    """Average verified sensor zero-bias (force_bias, torque_bias) across calibrated profiles."""
+    with open(yaml_path, "r", encoding="utf-8") as f:
+        profiles = (yaml.safe_load(f) or {}).get("profiles", {})
+    f_list, t_list, used = [], [], []
+    for name in ref_profiles:
+        p = profiles.get(name, {})
+        if isinstance(p, dict) and p.get("calibrated", False):
+            fb = p.get("force_bias")
+            tb = p.get("torque_bias")
+            if isinstance(fb, list) and len(fb) == 3 and isinstance(tb, list) and len(tb) == 3:
+                f_list.append([float(v) for v in fb])
+                t_list.append([float(v) for v in tb])
+                used.append(name)
+    if not used:
+        raise ValueError(f"No calibrated reference profiles found in {yaml_path} among {ref_profiles}")
+    return (
+        np.mean(np.asarray(f_list, dtype=np.float64), axis=0).tolist(),
+        np.mean(np.asarray(t_list, dtype=np.float64), axis=0).tolist(),
+        used,
+    )
+
+
+def solve_gravity_known_bias(
+    quaternions_xyzw: Sequence[Sequence[float]],
+    forces_raw: Sequence[Sequence[float]],
+    torques_raw: Sequence[Sequence[float]],
+    force_bias: Sequence[float],
+    torque_bias: Sequence[float],
+    max_force_rms_n: float = 1.5,
+    max_torque_rms_nm: float = 0.15,
+    min_pose_count: int = 4,
+    max_cond: float = 500.0,
+) -> CalibrationResult:
+    """Small-angle gravity + CoM identification using known sensor zero-bias (f0, m0).
+
+    Avoids large tool-head rotation (keeps delta J6 = 0 deg) while keeping conditioning low:
+      g_b = mean(R_i @ (F_i - f0))
+      com = lstsq(-skew(R_i^T g_b), M_i - m0)
+    """
+    n = len(quaternions_xyzw)
+    if n != len(forces_raw) or n != len(torques_raw):
+        raise ValueError("Input sequence lengths must match")
+    if n < min_pose_count:
+        raise ValueError(f"Need at least {min_pose_count} poses, got {n}")
+
+    f0 = np.asarray(force_bias, dtype=np.float64).reshape(3)
+    m0 = np.asarray(torque_bias, dtype=np.float64).reshape(3)
+    rot_matrices = [quat_xyzw_to_rot_matrix(q) for q in quaternions_xyzw]
+
+    g_samples = [
+        rot_matrices[i] @ (np.asarray(forces_raw[i], dtype=np.float64).reshape(3) - f0)
+        for i in range(n)
+    ]
+    g_b = np.mean(np.vstack(g_samples), axis=0)
+    mass_kg = float(np.linalg.norm(g_b) / G_STANDARD)
+    f_res = np.vstack([
+        (f0 + rot_matrices[i].T @ g_b) - np.asarray(forces_raw[i], dtype=np.float64).reshape(3)
+        for i in range(n)
+    ])
+    force_rms = float(np.sqrt(np.mean(np.sum(f_res ** 2, axis=1))))
+
+    a_torque = np.vstack([-skew(rot_matrices[i].T @ g_b) for i in range(n)])
+    b_torque = np.concatenate([
+        np.asarray(torques_raw[i], dtype=np.float64).reshape(3) - m0 for i in range(n)
+    ])
+    cond_torque = float(np.linalg.cond(a_torque))
+    if not np.isfinite(cond_torque) or cond_torque > max_cond:
+        return CalibrationResult(
+            force_bias=[float(v) for v in f0],
+            gravity_base=[float(v) for v in g_b],
+            com_sensor=[0.0, 0.0, 0.0],
+            torque_bias=[float(v) for v in m0],
+            mass_kg=mass_kg,
+            residual_force_rms=force_rms,
+            residual_torque_rms=float("inf"),
+            condition_number_force=1.0,
+            condition_number_torque=cond_torque,
+            pose_count=n,
+            passed=False,
+            message=f"Ill-conditioned known-bias torque solve (cond_torque={cond_torque:.2f} > {max_cond:.1f})",
+        )
+
+    com, _, _, _ = np.linalg.lstsq(a_torque, b_torque, rcond=None)
+    t_res = (a_torque @ com - b_torque).reshape(n, 3)
+    torque_rms = float(np.sqrt(np.mean(np.sum(t_res ** 2, axis=1))))
+    passed = (force_rms <= max_force_rms_n) and (torque_rms <= max_torque_rms_nm)
+    status = "PASSED" if passed else "FAILED_THRESHOLD"
+    msg = (
+        f"{status} (known-bias small-angle): poses={n}, mass={mass_kg:.4f}kg, "
+        f"force_rms={force_rms:.4f} (limit {max_force_rms_n:.4f}), "
+        f"torque_rms={torque_rms:.5f} (limit {max_torque_rms_nm:.5f}), "
+        f"cond=(1.0, {cond_torque:.1f})"
+    )
+    return CalibrationResult(
+        force_bias=[float(v) for v in f0],
+        gravity_base=[float(v) for v in g_b],
+        com_sensor=[float(v) for v in com],
+        torque_bias=[float(v) for v in m0],
+        mass_kg=mass_kg,
+        residual_force_rms=force_rms,
+        residual_torque_rms=torque_rms,
+        condition_number_force=1.0,
+        condition_number_torque=cond_torque,
+        pose_count=n,
+        passed=passed,
+        message=msg,
+    )

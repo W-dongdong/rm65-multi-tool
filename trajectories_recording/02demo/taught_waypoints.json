@@ -1,0 +1,166 @@
+{
+  "session_name": "02demo",
+  "saved_at": "2026-12-19 19:03:30",
+  "checkpoints": [
+    {
+      "name": "CP1",
+      "role": "checkpoint",
+      "motion_type": "joint_scurve",
+      "stop_at_point": false,
+      "tool_action": "none",
+      "joints_rad": [
+        0.65168771,
+        0.63936799,
+        0.4438931,
+        2.23218653,
+        1.35900595,
+        -0.58850122
+      ],
+      "joints_deg": [
+        37.339,
+        36.633,
+        25.433,
+        127.895,
+        77.865,
+        -33.719
+      ],
+      "tcp_mm": [
+        -181.26,
+        -294.72,
+        645.67
+      ],
+      "quat": [
+        0.263873,
+        0.340235,
+        -0.122096,
+        0.894261
+      ],
+      "recorded_at": "18:59:59"
+    },
+    {
+      "name": "CP2",
+      "role": "checkpoint",
+      "motion_type": "joint_scurve",
+      "stop_at_point": false,
+      "tool_action": "none",
+      "joints_rad": [
+        0.65442732,
+        1.03305745,
+        1.04043881,
+        -0.82008017,
+        0.48528449,
+        1.64023024
+      ],
+      "joints_deg": [
+        37.496,
+        59.19,
+        59.613,
+        -46.987,
+        27.805,
+        93.978
+      ],
+      "tcp_mm": [
+        -433.36,
+        -263.24,
+        156.65
+      ],
+      "quat": [
+        0.908473,
+        -0.165196,
+        -0.362899,
+        0.125256
+      ],
+      "recorded_at": "19:00:16"
+    },
+    {
+      "name": "CP3",
+      "role": "checkpoint",
+      "motion_type": "joint_scurve",
+      "stop_at_point": false,
+      "tool_action": "none",
+      "joints_rad": [
+        0.77640285,
+        0.37407565,
+        1.91250253,
+        -2.62673117,
+        0.42492495,
+        2.75887999
+      ],
+      "joints_deg": [
+        44.485,
+        21.433,
+        109.578,
+        -150.501,
+        24.346,
+        158.072
+      ],
+      "tcp_mm": [
+        -308.77,
+        -257.51,
+        288.15
+      ],
+      "quat": [
+        0.785286,
+        0.216807,
+        -0.555581,
+        0.166279
+      ],
+      "recorded_at": "19:01:28"
+    }
+  ],
+  "endpoint": {
+    "name": "终点",
+    "role": "end",
+    "motion_type": "joint_scurve",
+    "stop_at_point": true,
+    "tool_action": "none",
+    "joints_rad": [
+      -0.38295769,
+      0.66034288,
+      0.90190327,
+      -0.0492788,
+      1.61185655,
+      4.89821521
+    ],
+    "joints_deg": [
+      -21.942,
+      37.835,
+      51.675,
+      -2.823,
+      92.353,
+      280.647
+    ],
+    "tcp_mm": [
+      -332.53,
+      142.55,
+      283.48
+    ],
+    "quat": [
+      0.87725,
+      0.479114,
+      0.02955,
+      -0.002835
+    ],
+    "recorded_at": "19:03:14"
+  },
+  "plan_metrics": {
+    "num_samples": 336,
+    "waypoint_count": 4,
+    "duration_sec": 6.671,
+    "min_z_m": 0.1536,
+    "auto_arch_replans": 0,
+    "linear_time_scales": 0,
+    "max_linear_lateral_err_mm": 0.0,
+    "max_linear_rot_err_deg": 0.0,
+    "final_pos_err_rad": 0.0,
+    "max_abs_vel_deg_s": [
+      34.675,
+      32.845,
+      40.156,
+      85.944,
+      33.559,
+      59.598
+    ]
+  },
+  "planned_at": "2026-12-19 19:03:30"
+}

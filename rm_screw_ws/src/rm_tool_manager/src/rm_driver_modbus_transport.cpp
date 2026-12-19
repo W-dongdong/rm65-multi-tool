@@ -1,5 +1,6 @@
 #include "rm_tool_manager/rm_driver_modbus_transport.hpp"
 
+#include <algorithm>
 #include <chrono>
 
 namespace rm_tool_manager
@@ -208,7 +209,8 @@ BusResult RmDriverModbusTransport::initialize_bus()
     rm_ros_interfaces::msg::RS485params m_msg;
     m_msg.mode = 1;  // Modbus-RTU master
     m_msg.baudrate = opts_.baudrate;
-    m_msg.timeout = 3;
+    // Units of 100 ms on RealMan Gen-3: 20 = 2.0 s for QuickLink L2 post-stroke 05H reply.
+    m_msg.timeout = 20;
     const auto res = run_bool_tx(
       TxKind::SET_RS485_MODE,
       [&]() {
@@ -306,24 +308,56 @@ BusResult RmDriverModbusTransport::read_holding_registers(
   uint8_t slave_id, uint16_t addr, uint16_t count, std::vector<uint16_t> & out_regs,
   int timeout_ms)
 {
-  rm_ros_interfaces::msg::Modbusrtureadparams cmd;
-  cmd.address = addr;
-  cmd.device = slave_id;
-  cmd.type = opts_.port_type;
-  cmd.num = count;
+  if (count == 0) {
+    out_regs.clear();
+    return BusResult::success();
+  }
+  const uint16_t max_chunk = (opts_.controller_type == 3) ? 12U : 100U;
+  out_regs.clear();
+  out_regs.reserve(count);
 
-  std::vector<int32_t> raw;
-  const auto res = run_read_tx(
-    TxKind::READ_HOLDING_REGS, [&]() { pub_read_holding_->publish(cmd); }, timeout_ms, raw);
-  if (!res.ok) {
-    return res;
-  }
-  if (raw.size() < count) {
-    return BusResult::failure(BusError::FRAME_ERROR, "rm_driver holding read returned fewer regs");
-  }
-  out_regs.resize(count);
-  for (uint16_t i = 0; i < count; ++i) {
-    out_regs[i] = static_cast<uint16_t>(raw[i] & 0xFFFF);
+  for (uint16_t offset = 0; offset < count; ) {
+    const uint16_t chunk = std::min<uint16_t>(max_chunk, static_cast<uint16_t>(count - offset));
+    rm_ros_interfaces::msg::Modbusrtureadparams cmd;
+    cmd.address = static_cast<uint16_t>(addr + offset);
+    cmd.device = slave_id;
+    cmd.type = opts_.port_type;
+    cmd.num = chunk;
+
+    std::vector<int32_t> raw;
+    const auto res = run_read_tx(
+      TxKind::READ_HOLDING_REGS, [&]() { pub_read_holding_->publish(cmd); }, timeout_ms, raw);
+    if (!res.ok) {
+      return res;
+    }
+    if (opts_.controller_type == 3) {
+      if (chunk == 1) {
+        if (raw.empty()) {
+          return BusResult::failure(BusError::FRAME_ERROR, "rm_driver holding read returned empty");
+        }
+        out_regs.push_back(static_cast<uint16_t>(raw[0] & 0xFFFF));
+      } else {
+        // Gen-3 RM65-6FB clamps num > 12 to 12 and returns [hi0, lo0, ...] byte pairs.
+        if (raw.size() != static_cast<size_t>(chunk) * 2U) {
+          return BusResult::failure(
+            BusError::FRAME_ERROR, "rm_driver Gen-3 holding read length mismatch");
+        }
+        for (uint16_t i = 0; i < chunk; ++i) {
+          const uint16_t hi = static_cast<uint16_t>(raw[2U * i] & 0xFF);
+          const uint16_t lo = static_cast<uint16_t>(raw[2U * i + 1U] & 0xFF);
+          out_regs.push_back(static_cast<uint16_t>((hi << 8) | lo));
+        }
+      }
+    } else {
+      if (raw.size() < chunk) {
+        return BusResult::failure(
+          BusError::FRAME_ERROR, "rm_driver holding read returned fewer regs");
+      }
+      for (uint16_t i = 0; i < chunk; ++i) {
+        out_regs.push_back(static_cast<uint16_t>(raw[i] & 0xFFFF));
+      }
+    }
+    offset = static_cast<uint16_t>(offset + chunk);
   }
   return BusResult::success();
 }
@@ -332,24 +366,56 @@ BusResult RmDriverModbusTransport::read_input_registers(
   uint8_t slave_id, uint16_t addr, uint16_t count, std::vector<uint16_t> & out_regs,
   int timeout_ms)
 {
-  rm_ros_interfaces::msg::Modbusrtureadparams cmd;
-  cmd.address = addr;
-  cmd.device = slave_id;
-  cmd.type = opts_.port_type;
-  cmd.num = count;
+  if (count == 0) {
+    out_regs.clear();
+    return BusResult::success();
+  }
+  const uint16_t max_chunk = (opts_.controller_type == 3) ? 12U : 100U;
+  out_regs.clear();
+  out_regs.reserve(count);
 
-  std::vector<int32_t> raw;
-  const auto res = run_read_tx(
-    TxKind::READ_INPUT_REGS, [&]() { pub_read_input_regs_->publish(cmd); }, timeout_ms, raw);
-  if (!res.ok) {
-    return res;
-  }
-  if (raw.size() < count) {
-    return BusResult::failure(BusError::FRAME_ERROR, "rm_driver input read returned fewer regs");
-  }
-  out_regs.resize(count);
-  for (uint16_t i = 0; i < count; ++i) {
-    out_regs[i] = static_cast<uint16_t>(raw[i] & 0xFFFF);
+  for (uint16_t offset = 0; offset < count; ) {
+    const uint16_t chunk = std::min<uint16_t>(max_chunk, static_cast<uint16_t>(count - offset));
+    rm_ros_interfaces::msg::Modbusrtureadparams cmd;
+    cmd.address = static_cast<uint16_t>(addr + offset);
+    cmd.device = slave_id;
+    cmd.type = opts_.port_type;
+    cmd.num = chunk;
+
+    std::vector<int32_t> raw;
+    const auto res = run_read_tx(
+      TxKind::READ_INPUT_REGS, [&]() { pub_read_input_regs_->publish(cmd); }, timeout_ms, raw);
+    if (!res.ok) {
+      return res;
+    }
+    if (opts_.controller_type == 3) {
+      if (chunk == 1) {
+        if (raw.empty()) {
+          return BusResult::failure(BusError::FRAME_ERROR, "rm_driver input read returned empty");
+        }
+        out_regs.push_back(static_cast<uint16_t>(raw[0] & 0xFFFF));
+      } else {
+        // Gen-3 RM65-6FB clamps num > 12 to 12 and returns [hi0, lo0, ...] byte pairs.
+        if (raw.size() != static_cast<size_t>(chunk) * 2U) {
+          return BusResult::failure(
+            BusError::FRAME_ERROR, "rm_driver Gen-3 input read length mismatch");
+        }
+        for (uint16_t i = 0; i < chunk; ++i) {
+          const uint16_t hi = static_cast<uint16_t>(raw[2U * i] & 0xFF);
+          const uint16_t lo = static_cast<uint16_t>(raw[2U * i + 1U] & 0xFF);
+          out_regs.push_back(static_cast<uint16_t>((hi << 8) | lo));
+        }
+      }
+    } else {
+      if (raw.size() < chunk) {
+        return BusResult::failure(
+          BusError::FRAME_ERROR, "rm_driver input read returned fewer regs");
+      }
+      for (uint16_t i = 0; i < chunk; ++i) {
+        out_regs.push_back(static_cast<uint16_t>(raw[i] & 0xFFFF));
+      }
+    }
+    offset = static_cast<uint16_t>(offset + chunk);
   }
   return BusResult::success();
 }

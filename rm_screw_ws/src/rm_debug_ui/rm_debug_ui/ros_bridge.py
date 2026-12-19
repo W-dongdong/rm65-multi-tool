@@ -25,6 +25,7 @@ from rm_screw_interfaces.srv import RecordControl, SetToolProfile, ToolControl
 from rm_task_orchestrator.srv import TrajectoryRecordControl, TrajectoryReplayControl
 
 from rm_debug_ui.drag_controller import DRAG_MODES, RealManDragController
+from rm_debug_ui.yaml_store import normalize_checkpoint_tool_fields
 
 
 _SPNAV_SOCKETS = ("/run/spnav.sock", "/var/run/spnav.sock")
@@ -118,7 +119,7 @@ def _from_param_value(pv: ParameterValue) -> Any:
 
 
 def _coerce_param_for_key(key: str, val: Any) -> Any:
-    bool_keys = {"enable_safety_height_guard", "enable_auto_arch_replan", "require_deadman"}
+    bool_keys = {"enable_safety_height_guard", "enable_auto_arch_replan", "require_deadman", "bench_bypass_interlocks", "screwdriver_bench_mode"}
     str_keys = {"tool_profile", "control_frame"}
     list_keys = {"tcp_offset_xyz", "axis_signs"}
     if key in bool_keys:
@@ -145,6 +146,14 @@ PARAM_GROUP_SPECS = {
             "tool_profile",
             "tcp_offset_xyz",
             "max_linear_vel_m_s",
+        ],
+    },
+    # [TEMP_BENCH_BYPASS] Remove after bench testing.
+    "tool_manager": {
+        "node": "/tool_manager_node",
+        "keys": [
+            "bench_bypass_interlocks",
+            "screwdriver_bench_mode",
         ],
     },
     "spacemouse": {
@@ -607,8 +616,14 @@ class DebugUiRosBridge(Node):
         req.aux_value = float(payload.get("aux_value", 0.0))
         req.limit_value = float(payload.get("limit_value", 0.0))
         req.wait_done = bool(payload.get("wait_done", True))
+        svc_timeout = 10.0
+        if req.target == "suction" and req.action == "suck" and req.wait_done:
+            to_100ms = req.limit_value if req.limit_value > 0 else 30.0
+            svc_timeout = min(35.0, max(10.0, to_100ms * 0.1 + 4.0))
+        elif req.target == "quicklink" and req.action in ("mount", "lock", "scan", "detect"):
+            svc_timeout = 12.0
         try:
-            resp = self._call_service_sync(self._cli_tool, req, timeout_s=6.0)
+            resp = self._call_service_sync(self._cli_tool, req, timeout_s=svc_timeout)
         except Exception as exc:
             self.log_event("error", f"工具控制异常: {exc}")
             return {"ok": False, "message": str(exc)}
@@ -800,6 +815,87 @@ class DebugUiRosBridge(Node):
             "spacemouse_started_by_teach": bool(t["spacemouse_started_by_teach"]),
         }
 
+    def _infer_tool_fields_from_live_unlocked(self) -> Dict[str, Any]:
+        ts = self._tool_state or {}
+        valid = bool(ts.get("state_valid", False))
+        active_id = str(ts.get("active_tool_id") or "unknown")
+        vac = ts.get("suction_vacuum_kpa")
+        vac_f = float(vac) if (vac is not None and math.isfinite(float(vac))) else None
+        grp_pos = ts.get("gripper_position")
+        grp_f = float(grp_pos) if (grp_pos is not None and math.isfinite(float(grp_pos))) else None
+        snapshot = {
+            "active_tool_id": active_id,
+            "quicklink_locked": bool(ts.get("quicklink_locked", False)),
+            "quicklink_power_on": bool(ts.get("quicklink_power_on", False)),
+            "suction_vacuum_kpa": round(vac_f, 1) if vac_f is not None else None,
+            "suction_attached": bool(ts.get("suction_attached", False)),
+            "gripper_position": round(grp_f, 2) if grp_f is not None else None,
+            "gripper_grasped": bool(ts.get("gripper_grasped", False)),
+            "screwdriver_phase": str(ts.get("screwdriver_phase") or "OFFLINE"),
+            "screwdriver_torque": bool(ts.get("screwdriver_torque", False)),
+            "captured_at": time.strftime("%H:%M:%S"),
+        }
+
+        inferred: Dict[str, Any] = {
+            "task": "none",
+            "tool": "any",
+            "tool_action": "none",
+            "tool_params": {},
+            "hold_monitor": "none",
+            "on_fail": "return_start_abort",
+            "dwell_s": 0.0,
+            "tool_snapshot": snapshot,
+        }
+        if not valid:
+            return inferred
+
+        if active_id == "suction_evs01":
+            inferred["tool"] = "suction_evs01"
+            if snapshot["suction_attached"]:
+                tgt_pct = 60
+                if vac_f is not None and vac_f < 0.0:
+                    tgt_pct = max(10, min(70, int(round(abs(vac_f)))))
+                inferred["task"] = "pick"
+                inferred["tool_action"] = "suck"
+                inferred["hold_monitor"] = "suction_attached"
+                inferred["tool_params"] = {
+                    "target_vacuum_pct": tgt_pct,
+                    "min_vacuum_pct": min(30, tgt_pct),
+                    "timeout_s": 3.0,
+                    "wait_done": True,
+                }
+        elif active_id == "gripper_90d":
+            inferred["tool"] = "gripper_90d"
+            if snapshot["gripper_grasped"]:
+                inferred["task"] = "pick"
+                inferred["tool_action"] = "grasp"
+                inferred["hold_monitor"] = "gripper_grasped"
+                inferred["tool_params"] = {
+                    "force_pct": 40,
+                    "speed_pct": 40,
+                    "wait_done": True,
+                }
+            elif grp_f is not None and grp_f <= 3.0:
+                inferred["task"] = "place"
+                inferred["tool_action"] = "open"
+                inferred["tool_params"] = {
+                    "speed_pct": 40,
+                    "force_pct": 40,
+                    "wait_done": True,
+                }
+        elif active_id == "screwdriver":
+            inferred["tool"] = "screwdriver"
+            if snapshot["screwdriver_torque"]:
+                inferred["task"] = "screw"
+                inferred["tool_action"] = "wait_torque"
+            elif bool(ts.get("screwdriver_running", False)):
+                inferred["task"] = "screw"
+                inferred["tool_action"] = "rotate"
+        elif active_id == "empty_quicklink":
+            inferred["tool"] = "empty_quicklink"
+
+        return inferred
+
     def _capture_live_waypoint_unlocked(
         self,
         name: str,
@@ -807,6 +903,8 @@ class DebugUiRosBridge(Node):
         motion_type: str = "joint_scurve",
         stop_at_point: bool = False,
         tool_action: str = "none",
+        capture_live_tool: bool = True,
+        tool_overrides: Optional[Dict[str, Any]] = None,
     ) -> Optional[Dict[str, Any]]:
         j_rad = list(self._joints_rad)
         if len(j_rad) != 6 or any(v is None or not math.isfinite(float(v)) for v in j_rad):
@@ -820,7 +918,7 @@ class DebugUiRosBridge(Node):
         mt = str(motion_type or "joint_scurve").strip()
         if mt not in ("joint_scurve", "linear_scurve"):
             mt = "joint_scurve"
-        return {
+        wp: Dict[str, Any] = {
             "name": str(name),
             "role": str(role),
             "motion_type": mt,
@@ -841,6 +939,15 @@ class DebugUiRosBridge(Node):
             ],
             "recorded_at": time.strftime("%H:%M:%S"),
         }
+        if capture_live_tool and hasattr(self, "_infer_tool_fields_from_live_unlocked"):
+            wp.update(self._infer_tool_fields_from_live_unlocked())
+        if isinstance(tool_overrides, dict):
+            for ok_key in ("task", "tool", "tool_action", "tool_params", "hold_monitor", "on_fail", "dwell_s"):
+                if ok_key in tool_overrides and tool_overrides[ok_key] is not None:
+                    wp[ok_key] = tool_overrides[ok_key]
+            if "stop_at_point" in tool_overrides:
+                wp["stop_at_point"] = bool(tool_overrides["stop_at_point"] or role == "end")
+        return normalize_checkpoint_tool_fields(wp)
 
     def _renumber_default_checkpoints_unlocked(self) -> None:
         for idx, cp in enumerate(self._teach["checkpoints"]):
@@ -866,6 +973,20 @@ class DebugUiRosBridge(Node):
                 self._last_rx.pop("aggregator", None)
             elif key == "tool_manager":
                 self._last_rx.pop("tool_manager", None)
+                self._tool_state = {
+                    "active_tool_id": "unknown",
+                    "quicklink_locked": False,
+                    "quicklink_power_on": False,
+                    "suction_vacuum_kpa": None,
+                    "suction_attached": False,
+                    "gripper_position": None,
+                    "gripper_grasped": False,
+                    "screwdriver_running": False,
+                    "screwdriver_phase": "OFFLINE",
+                    "screwdriver_torque": False,
+                    "screwdriver_link_ok": False,
+                    "state_valid": False,
+                }
             elif key == "spacenav":
                 self._last_rx.pop("spacemouse", None)
                 if hasattr(self, "_spacemouse_twist"):
@@ -1118,12 +1239,19 @@ class DebugUiRosBridge(Node):
                     }
                 custom_name = str(payload.get("name") or "").strip()
                 name = custom_name or f"CP{len(self._teach['checkpoints']) + 1}"
+                overrides = {
+                    k: payload[k]
+                    for k in ("task", "tool", "tool_action", "tool_params", "hold_monitor", "on_fail", "dwell_s", "stop_at_point")
+                    if k in payload
+                }
                 wp = self._capture_live_waypoint_unlocked(
                     name=name,
                     role="checkpoint",
                     motion_type=str(payload.get("motion_type") or "joint_scurve"),
                     stop_at_point=bool(payload.get("stop_at_point", False)),
                     tool_action=str(payload.get("tool_action") or "none"),
+                    capture_live_tool=bool(payload.get("capture_live_tool", True)),
+                    tool_overrides=overrides,
                 )
                 if wp is None:
                     return {"ok": False, "teach": snap_cur, "message": "当前关节或末端位姿无效，无法标定检查点"}
@@ -1145,12 +1273,19 @@ class DebugUiRosBridge(Node):
                         "message": "终点已标定且已锁定，请先删除当前终点再重新标定",
                     }
                 custom_name = str(payload.get("name") or "").strip()
+                overrides = {
+                    k: payload[k]
+                    for k in ("task", "tool", "tool_action", "tool_params", "hold_monitor", "on_fail", "dwell_s", "stop_at_point")
+                    if k in payload
+                }
                 ep = self._capture_live_waypoint_unlocked(
                     name=custom_name or "终点",
                     role="end",
                     motion_type=str(payload.get("motion_type") or "joint_scurve"),
                     stop_at_point=True,
                     tool_action=str(payload.get("tool_action") or "none"),
+                    capture_live_tool=bool(payload.get("capture_live_tool", True)),
+                    tool_overrides=overrides,
                 )
                 if ep is None:
                     return {"ok": False, "teach": snap_cur, "message": "当前关节或末端位姿无效，无法标定终点"}
@@ -1195,6 +1330,46 @@ class DebugUiRosBridge(Node):
             msg = "已清空全部检查点与终点"
             self.log_event("info", f"[人手标定] {msg}")
             return {"ok": True, "teach": snap, "message": msg}
+
+        if action == "sync_live_tool_state":
+            with self._lock:
+                inferred = self._infer_tool_fields_from_live_unlocked()
+            return sanitize_json({
+                "ok": True,
+                "live_tool": inferred,
+                "message": f"已捕获当前工具状态: {inferred.get('tool')} / {inferred.get('tool_action')}",
+            })
+
+        if action == "update_checkpoint":
+            kind = str(payload.get("kind") or "cp").strip()
+            idx = int(payload.get("index", -1))
+            sync_live = bool(payload.get("sync_from_live_tool", False))
+            with self._lock:
+                if kind == "end":
+                    if self._teach["endpoint"] is None:
+                        return {"ok": False, "teach": self._teach_snapshot_unlocked(), "message": "当前无终点可更新"}
+                    cur = dict(self._teach["endpoint"])
+                else:
+                    cps = self._teach["checkpoints"]
+                    if idx < 0 or idx >= len(cps):
+                        return {"ok": False, "teach": self._teach_snapshot_unlocked(), "message": f"检查点索引越界: {idx}"}
+                    cur = dict(cps[idx])
+                if sync_live:
+                    cur.update(self._infer_tool_fields_from_live_unlocked())
+                for k in ("name", "motion_type", "stop_at_point", "task", "tool", "tool_action", "tool_params", "hold_monitor", "on_fail", "dwell_s"):
+                    if k in payload and payload[k] is not None:
+                        cur[k] = payload[k]
+                if "tool_action" in payload and "stop_at_point" not in payload and cur.get("tool_action") != "none":
+                    cur["stop_at_point"] = True
+                norm_wp = normalize_checkpoint_tool_fields(cur)
+                if kind == "end":
+                    self._teach["endpoint"] = norm_wp
+                else:
+                    self._teach["checkpoints"][idx] = norm_wp
+                snap = self._teach_snapshot_unlocked()
+            msg = f"已更新 {norm_wp.get('name', '点位')} 状态: {norm_wp.get('tool')} / {norm_wp.get('tool_action')}"
+            self.log_event("info", f"[人手标定] {msg}")
+            return sanitize_json({"ok": True, "waypoint": norm_wp, "teach": snap, "message": msg})
 
         if action == "save_waypoints":
             with self._lock:

@@ -219,7 +219,6 @@ class ProcessManager:
             ]
 
         if module_name == "data_recorder":
-            enable_driver = "true" if opts.get("enable_driver", False) else "false"
             enable_aggregator = "true" if opts.get("enable_aggregator", True) else "false"
             enable_depth = "true" if opts.get("enable_depth", False) else "false"
             recorder_mode = str(opts.get("recorder_mode", "folder")).strip().lower()
@@ -230,7 +229,7 @@ class ProcessManager:
                 "launch",
                 "rm_data_recorder",
                 "data_recorder.launch.py",
-                f"enable_driver:={enable_driver}",
+                "enable_driver:=false",
                 f"enable_aggregator:={enable_aggregator}",
                 f"recorder_mode:={recorder_mode}",
                 f"enable_depth:={enable_depth}",
@@ -307,12 +306,10 @@ class ProcessManager:
                         "message": "data_recorder 已带驱动运行 (enable_driver:=true)，请先停止或改为不含驱动模式",
                     }
             if name == "data_recorder" and opts.get("enable_driver", False):
-                rm = self._procs.get("rm_driver")
-                if rm is not None and rm.is_running():
-                    return {
-                        "ok": False,
-                        "message": "rm_driver 已独立运行，请取消勾选『含驱动』再启动数据录制",
-                    }
+                return {
+                    "ok": False,
+                    "message": "机械臂驱动请通过『机械臂底层驱动 (rm_driver)』开关单独启停",
+                }
 
             try:
                 cmd = self.build_launch_cmd(name, opts, recordings_root=self._recordings_root)

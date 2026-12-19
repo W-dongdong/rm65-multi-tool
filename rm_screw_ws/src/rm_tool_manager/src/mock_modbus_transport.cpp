@@ -346,6 +346,22 @@ BusResult MockModbusTransport::read_holding_registers(
         out_regs.push_back(gripper_current_ma_);
       } else if (a == cfg_.gripper.reg_alarm) {
         out_regs.push_back(gripper_alarm_);
+      } else if (a == cfg_.gripper.reg_status_word) {
+        uint16_t sw = gripper_ready_ ? 0x0015 : 0x0000;
+        if (gripper_torque_reached_) {
+          sw = static_cast<uint16_t>(sw | 0x0008);
+        }
+        out_regs.push_back(sw);
+      } else if (a == cfg_.gripper.reg_flag_word) {
+        out_regs.push_back(0);
+      } else if (a == cfg_.gripper.reg_real_pos_0400) {
+        out_regs.push_back(static_cast<uint16_t>((gripper_real_pos_units_ >> 16) & 0xFFFF));
+      } else if (a == static_cast<uint16_t>(cfg_.gripper.reg_real_pos_0400 + 1)) {
+        out_regs.push_back(static_cast<uint16_t>(gripper_real_pos_units_ & 0xFFFF));
+      } else if (a == cfg_.gripper.reg_current_0400) {
+        out_regs.push_back(0);
+      } else if (a == static_cast<uint16_t>(cfg_.gripper.reg_current_0400 + 1)) {
+        out_regs.push_back(gripper_torque_reached_ ? gripper_force_pct_ : 5);
       } else {
         out_regs.push_back(0);
       }
@@ -527,8 +543,22 @@ BusResult MockModbusTransport::write_single_register(
       gripper_speed_pct_ = value;
       return BusResult::success();
     }
+    if (addr == cfg_.gripper.reg_target_pos) {
+      gripper_target_pos_units_ =
+        (static_cast<int32_t>(value) << 16) | (gripper_target_pos_units_ & 0xFFFF);
+      return BusResult::success();
+    }
+    if (addr == static_cast<uint16_t>(cfg_.gripper.reg_target_pos + 1)) {
+      gripper_target_pos_units_ =
+        (gripper_target_pos_units_ & ~0xFFFF) | static_cast<int32_t>(value);
+      return BusResult::success();
+    }
     if (addr == cfg_.gripper.reg_force) {
       gripper_force_pct_ = value;
+      return BusResult::success();
+    }
+    if (addr == cfg_.gripper.reg_alarm_reset) {
+      gripper_alarm_ = 0;
       return BusResult::success();
     }
     if (addr == cfg_.gripper.reg_trigger) {
@@ -540,22 +570,46 @@ BusResult MockModbusTransport::write_single_register(
           static_cast<double>(gripper_target_pos_units_) / cfg_.gripper.pos_units_per_mm;
         const double current_mm =
           static_cast<double>(gripper_real_pos_units_) / cfg_.gripper.pos_units_per_mm;
-        if (
-          gripper_object_width_mm_ >= 0.0 &&
-          target_mm < gripper_object_width_mm_ - 0.1 &&
-          current_mm >= gripper_object_width_mm_ - 0.1)
-        {
-          // Blocked by grasped workpiece
-          gripper_real_pos_units_ =
-            static_cast<int32_t>(std::llround(gripper_object_width_mm_ * cfg_.gripper.pos_units_per_mm));
-          gripper_torque_reached_ = true;
-          gripper_pos_reached_ = false;
-          gripper_current_ma_ = 420;
+        const bool close_increases = cfg_.gripper.close_position_mm > cfg_.gripper.open_position_mm;
+        if (close_increases) {
+          const double stop_mm = std::clamp(
+            cfg_.gripper.close_position_mm - gripper_object_width_mm_,
+            cfg_.gripper.open_position_mm, cfg_.gripper.close_position_mm);
+          if (
+            gripper_object_width_mm_ > 0.0 &&
+            target_mm > stop_mm + 0.1 &&
+            current_mm <= stop_mm + 0.1)
+          {
+            gripper_real_pos_units_ =
+              static_cast<int32_t>(std::llround(stop_mm * cfg_.gripper.pos_units_per_mm));
+            gripper_torque_reached_ = true;
+            gripper_pos_reached_ = false;
+            gripper_current_ma_ = 420;
+          } else {
+            gripper_real_pos_units_ = gripper_target_pos_units_;
+            gripper_torque_reached_ =
+              std::abs(target_mm - cfg_.gripper.close_position_mm) <= 0.5;
+            gripper_pos_reached_ = true;
+            gripper_current_ma_ = gripper_torque_reached_ ? 120 : 55;
+          }
         } else {
-          gripper_real_pos_units_ = gripper_target_pos_units_;
-          gripper_torque_reached_ = false;
-          gripper_pos_reached_ = true;
-          gripper_current_ma_ = 55;
+          if (
+            gripper_object_width_mm_ >= 0.0 &&
+            target_mm < gripper_object_width_mm_ - 0.1 &&
+            current_mm >= gripper_object_width_mm_ - 0.1)
+          {
+            // Blocked by grasped workpiece
+            gripper_real_pos_units_ =
+              static_cast<int32_t>(std::llround(gripper_object_width_mm_ * cfg_.gripper.pos_units_per_mm));
+            gripper_torque_reached_ = true;
+            gripper_pos_reached_ = false;
+            gripper_current_ma_ = 420;
+          } else {
+            gripper_real_pos_units_ = gripper_target_pos_units_;
+            gripper_torque_reached_ = false;
+            gripper_pos_reached_ = true;
+            gripper_current_ma_ = 55;
+          }
         }
         gripper_ready_ = true;
       }

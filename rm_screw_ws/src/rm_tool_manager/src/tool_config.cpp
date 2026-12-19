@@ -136,11 +136,21 @@ ToolSystemConfig ToolSystemConfig::load_from_yaml(const std::string & yaml_path)
 
   if (const auto g = root["gripper_90d"]) {
     cfg.gripper.slave_id = read_u8(g, "slave_id", cfg.gripper.slave_id);
+    cfg.gripper.feedback_mode =
+      read_or<std::string>(g, "feedback_mode", cfg.gripper.feedback_mode);
     cfg.gripper.reg_enable = read_u16(g, "reg_enable", cfg.gripper.reg_enable);
     cfg.gripper.reg_target_pos = read_u16(g, "reg_target_pos", cfg.gripper.reg_target_pos);
     cfg.gripper.reg_speed = read_u16(g, "reg_speed", cfg.gripper.reg_speed);
     cfg.gripper.reg_force = read_u16(g, "reg_force", cfg.gripper.reg_force);
+    cfg.gripper.reg_acc = read_u16(g, "reg_acc", cfg.gripper.reg_acc);
+    cfg.gripper.reg_dec = read_u16(g, "reg_dec", cfg.gripper.reg_dec);
     cfg.gripper.reg_trigger = read_u16(g, "reg_trigger", cfg.gripper.reg_trigger);
+    cfg.gripper.reg_alarm_reset = read_u16(g, "reg_alarm_reset", cfg.gripper.reg_alarm_reset);
+    cfg.gripper.reg_status_word = read_u16(g, "reg_status_word", cfg.gripper.reg_status_word);
+    cfg.gripper.reg_flag_word = read_u16(g, "reg_flag_word", cfg.gripper.reg_flag_word);
+    cfg.gripper.reg_real_pos_0400 =
+      read_u16(g, "reg_real_pos_0400", cfg.gripper.reg_real_pos_0400);
+    cfg.gripper.reg_current_0400 = read_u16(g, "reg_current_0400", cfg.gripper.reg_current_0400);
     cfg.gripper.reg_torque_reached =
       read_u16(g, "reg_torque_reached", cfg.gripper.reg_torque_reached);
     cfg.gripper.reg_pos_reached = read_u16(g, "reg_pos_reached", cfg.gripper.reg_pos_reached);
@@ -155,11 +165,19 @@ ToolSystemConfig ToolSystemConfig::load_from_yaml(const std::string & yaml_path)
       read_or<double>(g, "open_position_mm", cfg.gripper.open_position_mm);
     cfg.gripper.close_position_mm =
       read_or<double>(g, "close_position_mm", cfg.gripper.close_position_mm);
+    cfg.gripper.empty_close_margin_mm =
+      read_or<double>(g, "empty_close_margin_mm", cfg.gripper.empty_close_margin_mm);
     cfg.gripper.default_speed_pct =
       read_or<int>(g, "default_speed_pct", cfg.gripper.default_speed_pct);
     cfg.gripper.default_force_pct =
       read_or<int>(g, "default_force_pct", cfg.gripper.default_force_pct);
     cfg.gripper.move_timeout_ms = read_or<int>(g, "move_timeout_ms", cfg.gripper.move_timeout_ms);
+    cfg.gripper.power_on_calibration_ms =
+      read_or<int>(g, "power_on_calibration_ms", cfg.gripper.power_on_calibration_ms);
+    cfg.gripper.settle_window_ms =
+      read_or<int>(g, "settle_window_ms", cfg.gripper.settle_window_ms);
+    cfg.gripper.settle_pos_tol_mm =
+      read_or<double>(g, "settle_pos_tol_mm", cfg.gripper.settle_pos_tol_mm);
   }
 
   if (const auto d = root["screwdriver"]) {

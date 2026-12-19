@@ -516,6 +516,55 @@ def test_drag_controller_mock_transport():
     assert info["ok"] is True and info["sensitivity"] == 100 and info["force_drag_mode"] == 1
 
 
+def test_drag_controller_filters_interleaved_modbus_tcp_replies():
+    import socket
+    from rm_debug_ui.drag_controller import RealManDragController
+
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", 0))
+    port = srv.getsockname()[1]
+    srv.listen(4)
+    stop_evt = threading.Event()
+
+    def serve():
+        srv.settimeout(0.2)
+        while not stop_evt.is_set():
+            try:
+                conn, _ = srv.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            try:
+                data = conn.recv(4096).decode("utf-8", errors="replace")
+                if not data:
+                    continue
+                req = json.loads(data.splitlines()[0])
+                # Simulate Gen-3 port 8080 broadcasting unrelated Modbus frames first
+                conn.sendall(b'{"command":"read_holding_registers","data":36}\r\n')
+                conn.sendall(b'{"command":"read_multiple_input_registers","data":[0,241,0,0,102,60]}\r\n')
+                if req["command"] == "start_multi_drag_teach":
+                    conn.sendall(b'{"command":"start_multi_drag_teach","set_state":true}\r\n')
+                elif req["command"] == "stop_drag_teach":
+                    conn.sendall(b'{"command":"stop_drag_teach","drag_teach":true}\r\n')
+            finally:
+                conn.close()
+
+    th = threading.Thread(target=serve, daemon=True)
+    th.start()
+    try:
+        dc = RealManDragController(host="127.0.0.1", port=port, timeout_s=2.0)
+        r_start = dc.start_drag("multi_6d", singular_wall=True)
+        assert r_start["ok"] is True, r_start
+        r_stop = dc.stop_drag()
+        assert r_stop["ok"] is True, r_stop
+    finally:
+        stop_evt.set()
+        srv.close()
+        th.join(timeout=1.0)
+
+
 def test_teach_control_lockout_modes_and_save():
     from types import SimpleNamespace
     from rm_debug_ui.ros_bridge import DebugUiRosBridge
@@ -787,6 +836,10 @@ def test_index_html_has_manual_teach_ui():
     # Lit-vs-extinguished visual feedback assertions
     for tok in ("btn-state-off", "btn-state-lit", "is-off", "is-lit", "pi-spacenav", "pi-rm_driver", "sm-conn-bar", "card-recorder", "setLitState"):
         assert tok in html, f"missing {tok}"
+    # data_recorder row cleanup: no duplicate driver checkbox, renamed to 工具头补偿
+    assert 'id="dr-drv"' not in html
+    assert "含驱动" not in html
+    assert "工具头补偿" in html
 
 
 def test_spacenav_launch_cmd_and_dedup():
@@ -844,3 +897,348 @@ def test_spacenav_launch_cmd_and_dedup():
     assert "enable_spacenav:=false" in captured["cmd"]
     assert "enable_spacenavd:=false" in captured["cmd"]
     assert "enable_teleop:=true" in captured["cmd"]
+
+
+def test_yaml_store_screwdriver_config_roundtrip():
+    with tempfile.TemporaryDirectory() as tmp:
+        ws_src = Path(tmp) / "src"
+        (ws_src / "rm_tool_manager" / "config").mkdir(parents=True)
+        (ws_src / "rm_tool_manager" / "config" / "tools_modbus.yaml").write_text(
+            "screwdriver:\n"
+            "  backend: auto\n"
+            "  serial_port: /dev/ttyUSB0\n"
+            "  baudrate: 115200\n"
+            "  feed_to_rotate_delay_s: 1.0\n"
+            "  pulse_on_ms: 35\n"
+            "  pulse_gap_ms: 100\n"
+            "  command_timeout_ms: 300\n"
+            "  command_retries: 2\n"
+            "  link_timeout_ms: 500\n"
+            "  heartbeat_hz: 8.0\n"
+            "  supports_reverse: false\n",
+            encoding="utf-8",
+        )
+        store = YamlConfigStore(str(ws_src))
+        defs = store.read_all_defaults()["tools"]["screwdriver"]
+        assert defs["backend"] == "auto"
+        assert defs["feed_to_rotate_delay_s"] == 1.0
+
+        bad = store.save_params("tools", {"screwdriver": {"backend": "bogus"}})
+        assert not bad["ok"]
+
+        ok = store.save_params(
+            "tools",
+            {
+                "screwdriver": {
+                    "backend": "esp32_serial",
+                    "serial_port": "/dev/serial/by-id/usb-esp32-if00",
+                    "feed_to_rotate_delay_s": 1.4,
+                    "pulse_on_ms": 40,
+                    "heartbeat_hz": 6.0,
+                }
+            },
+        )
+        assert ok["ok"], ok
+        defs2 = store.read_all_defaults()["tools"]["screwdriver"]
+        assert defs2["backend"] == "esp32_serial"
+        assert defs2["serial_port"] == "/dev/serial/by-id/usb-esp32-if00"
+        assert defs2["feed_to_rotate_delay_s"] == 1.4
+        assert defs2["pulse_on_ms"] == 40
+        assert defs2["heartbeat_hz"] == 6.0
+        assert isinstance(store.list_serial_ports(), list)
+
+
+def test_ros_bridge_tool_state_screwdriver_fields_and_cleanup():
+    import rclpy
+    from rm_debug_ui.ros_bridge import DebugUiRosBridge
+    rclpy.init()
+    try:
+        from rm_screw_interfaces.msg import ToolSystemState
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = YamlConfigStore(tmp)
+            pm = ProcessManager()
+            bridge = DebugUiRosBridge(pm, store)
+            msg = ToolSystemState()
+            msg.active_tool_id = "screwdriver"
+            msg.quicklink_locked = True
+            msg.quicklink_power_on = True
+            msg.screwdriver_running = False
+            msg.screwdriver_phase = "TORQUE_LATCHED"
+            msg.screwdriver_torque = True
+            msg.screwdriver_link_ok = True
+            msg.state_valid = True
+            bridge._on_tool_state(msg)
+            ts = bridge.snapshot()["tool_state"]
+            assert ts["screwdriver_phase"] == "TORQUE_LATCHED"
+            assert ts["screwdriver_torque"] is True
+            assert ts["screwdriver_link_ok"] is True
+
+            bridge.cleanup_module_cache("tool_manager")
+            ts2 = bridge.snapshot()["tool_state"]
+            assert ts2["screwdriver_phase"] == "OFFLINE"
+            assert ts2["screwdriver_torque"] is False
+            assert ts2["screwdriver_link_ok"] is False
+            assert ts2["state_valid"] is False
+            bridge.destroy_node()
+    finally:
+        rclpy.shutdown()
+
+
+def test_index_html_has_screwdriver_debug_ui():
+    import re
+    html_path = Path(__file__).resolve().parent.parent / "rm_debug_ui" / "static" / "index.html"
+    html = html_path.read_text(encoding="utf-8")
+    assert "http://" not in html and "https://" not in html
+    for dom_id in (
+        "ttab-btn-overview",
+        "ttab-btn-screwdriver",
+        "ttab-overview",
+        "ttab-screwdriver",
+        "scr-dbg-link",
+        "scr-dbg-phase",
+        "scr-dbg-running",
+        "scr-dbg-torque",
+        "scr-step-WAIT_NEXT",
+        "scr-step-WAIT_ROTATE",
+        "scr-step-RUNNING",
+        "scr-step-TORQUE_LATCHED",
+        "btn-scr-next",
+        "btn-scr-feed",
+        "btn-scr-rotate",
+        "btn-scr-stop",
+        "btn-scr-status",
+        "scr-cfg-backend",
+        "scr-cfg-port",
+        "scr-cfg-port-select",
+        "scr-cfg-delay",
+    ):
+        assert f'id="{dom_id}"' in html, f"Missing DOM id {dom_id}"
+    ids = re.findall(r'\bid="([^"]+)"', html)
+    dups = sorted({i for i in ids if ids.count(i) > 1})
+    assert not dups, f"Duplicate DOM IDs found: {dups}"
+
+
+def test_temp_bench_bypass_ui_and_pulse_bounds():
+    import re
+    from rm_debug_ui.ros_bridge import PARAM_GROUP_SPECS
+    assert "tool_manager" in PARAM_GROUP_SPECS
+    assert "bench_bypass_interlocks" in PARAM_GROUP_SPECS["tool_manager"]["keys"]
+    assert "screwdriver_bench_mode" in PARAM_GROUP_SPECS["tool_manager"]["keys"]
+
+    html_path = Path(__file__).resolve().parent.parent / "rm_debug_ui" / "static" / "index.html"
+    html = html_path.read_text(encoding="utf-8")
+    assert "sw-bench-bypass" in html
+    assert "sw-scr-bench-mode" in html
+    assert "scr-dbg-bench-active" in html
+    assert "http://" not in html and "https://" not in html
+    ids = re.findall(r'\bid="([^"]+)"', html)
+    dups = sorted({i for i in ids if ids.count(i) > 1})
+    assert not dups, f"Duplicate DOM IDs: {dups}"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        ws_src = Path(tmp) / "src"
+        (ws_src / "rm_tool_manager" / "config").mkdir(parents=True)
+        (ws_src / "rm_tool_manager" / "config" / "tools_modbus.yaml").write_text(
+            "screwdriver:\n  pulse_on_ms: 35\n  pulse_gap_ms: 100\n", encoding="utf-8"
+        )
+        store = YamlConfigStore(str(ws_src))
+        assert not store.save_params("tools", {"screwdriver": {"pulse_on_ms": 4}})["ok"]
+        assert not store.save_params("tools", {"screwdriver": {"pulse_gap_ms": 5}})["ok"]
+        ok = store.save_params("tools", {"screwdriver": {"pulse_on_ms": 50, "pulse_gap_ms": 3000}})
+        assert ok["ok"], ok
+        assert store.read_all_defaults()["tools"]["screwdriver"]["pulse_gap_ms"] == 3000
+
+
+def test_yaml_store_suction_and_gripper_config_roundtrip():
+    with tempfile.TemporaryDirectory() as tmp:
+        ws_src = Path(tmp) / "src"
+        (ws_src / "rm_tool_manager" / "config").mkdir(parents=True)
+        (ws_src / "rm_tool_manager" / "config" / "tools_modbus.yaml").write_text(
+            """suction_evs01:
+  default_target_vacuum_pct: 60
+  default_min_vacuum_pct: 30
+  default_timeout_100ms: 30
+  max_vacuum_pct: 70
+gripper_90d:
+  default_speed_pct: 40
+  default_force_pct: 40
+  empty_close_margin_mm: 2.0
+""",
+            encoding="utf-8",
+        )
+        store = YamlConfigStore(str(ws_src))
+        # min > target must fail
+        bad = store.save_params("tools", {"suction_evs01": {"default_target_vacuum_pct": 30, "default_min_vacuum_pct": 50}})
+        assert not bad["ok"]
+        # out-of-range timeout must fail
+        assert not store.save_params("tools", {"suction_evs01": {"default_timeout_100ms": 300}})["ok"]
+        # out-of-range vacuum > max must fail
+        assert not store.save_params("tools", {"suction_evs01": {"default_target_vacuum_pct": 85}})["ok"]
+        # valid suction update
+        ok_s = store.save_params("tools", {"suction_evs01": {"default_target_vacuum_pct": 55, "default_min_vacuum_pct": 25, "default_timeout_100ms": 20}})
+        assert ok_s["ok"], ok_s
+        suc = store.read_all_defaults()["tools"]["suction_evs01"]
+        assert suc["default_target_vacuum_pct"] == 55
+        assert suc["default_min_vacuum_pct"] == 25
+        assert suc["default_timeout_100ms"] == 20
+        # invalid gripper margin
+        assert not store.save_params("tools", {"gripper_90d": {"empty_close_margin_mm": 0.1}})["ok"]
+        assert not store.save_params("tools", {"gripper_90d": {"default_force_pct": 120}})["ok"]
+        # valid gripper update
+        ok_g = store.save_params("tools", {"gripper_90d": {"default_speed_pct": 65, "default_force_pct": 55, "empty_close_margin_mm": 3.5}})
+        assert ok_g["ok"], ok_g
+        grp = store.read_all_defaults()["tools"]["gripper_90d"]
+        assert grp["default_speed_pct"] == 65
+        assert grp["default_force_pct"] == 55
+        assert grp["empty_close_margin_mm"] == 3.5
+
+    html_path = Path(__file__).resolve().parent.parent / "rm_debug_ui" / "static" / "index.html"
+    html = html_path.read_text(encoding="utf-8")
+    for dom_id in ("suc-min-pct", "suc-timeout-s", "suc-wait-done", "grp-empty-margin", "grp-wait-done"):
+        assert f'id="{dom_id}"' in html
+    assert "loadToolConfigs()" in html
+    assert "action:'scan'" in html
+    assert 'value="auto"' in html
+
+
+def test_checkpoint_tool_state_linkage_and_persistence():
+    import re
+    from rm_debug_ui.yaml_store import normalize_checkpoint_tool_fields
+
+    # 1) Normalization defaults, clamping & stop_at_point auto-enable
+    n1 = normalize_checkpoint_tool_fields({"name": "CP1", "role": "checkpoint", "tool": "suction_evs01", "tool_action": "suck", "tool_params": {"target_vacuum_pct": 50, "min_vacuum_pct": 65, "timeout_s": 99.0}, "dwell_s": -2.0})
+    assert n1["stop_at_point"] is True
+    assert n1["tool_params"]["target_vacuum_pct"] == 50
+    assert n1["tool_params"]["min_vacuum_pct"] == 50
+    assert n1["tool_params"]["timeout_s"] == 25.5
+    assert n1["dwell_s"] == 0.0
+    assert n1["on_fail"] == "return_start_abort"
+
+    # 2) Persist & edit round-trip in YamlConfigStore
+    with tempfile.TemporaryDirectory() as tmp:
+        ws_src = Path(tmp) / "src"
+        traj_root = Path(tmp) / "trajs"
+        store = YamlConfigStore(str(ws_src), trajectories_root=str(traj_root))
+        cps = [
+            {
+                "name": "CP1",
+                "role": "checkpoint",
+                "motion_type": "joint_scurve",
+                "joints_rad": [0.0, 0.2, 0.8, 0.0, 1.0, 0.0],
+                "tcp_mm": [-250.0, 0.0, 400.0],
+                "task": "pick",
+                "tool": "suction_evs01",
+                "tool_action": "suck",
+                "tool_params": {"target_vacuum_pct": 55, "min_vacuum_pct": 25, "timeout_s": 2.5, "wait_done": True},
+                "hold_monitor": "suction_attached",
+                "on_fail": "return_start_abort",
+                "dwell_s": 0.3,
+            }
+        ]
+        ep = {
+            "name": "终点",
+            "role": "end",
+            "motion_type": "joint_scurve",
+            "joints_rad": [0.1, 0.2, 0.7, 0.0, 1.0, 0.0],
+            "tcp_mm": [-240.0, 20.0, 420.0],
+            "task": "place",
+            "tool": "suction_evs01",
+            "tool_action": "release",
+        }
+        saved = store.save_taught_waypoints("cp_tool_test", cps, ep, auto_plan=False)
+        assert saved["ok"], saved
+        prev = store.read_trajectory_preview(saved["dir"])
+        assert prev["ok"] and len(prev["waypoints"]) == 2
+        assert prev["waypoints"][0]["task"] == "pick"
+        assert prev["waypoints"][0]["tool"] == "suction_evs01"
+        assert prev["waypoints"][0]["tool_action"] == "suck"
+        assert prev["waypoints"][0]["hold_monitor"] == "suction_attached"
+        assert prev["waypoints"][0]["tool_params"]["target_vacuum_pct"] == 55
+        assert prev["waypoints"][0]["dwell_s"] == 0.3
+
+        upd = store.update_trajectory_waypoint(saved["dir"], 1, {
+            "task": "screw",
+            "tool": "screwdriver",
+            "tool_action": "wait_torque",
+            "dwell_s": 0.5,
+        })
+        assert upd["ok"], upd
+        prev2 = store.read_trajectory_preview(saved["dir"])
+        assert prev2["waypoints"][1]["tool"] == "screwdriver"
+        assert prev2["waypoints"][1]["tool_action"] == "wait_torque"
+        assert prev2["waypoints"][1]["dwell_s"] == 0.5
+
+    # 3) Live RosBridge capture & update_checkpoint (using lightweight stub)
+    from types import SimpleNamespace
+    from rm_debug_ui.ros_bridge import DebugUiRosBridge
+    with tempfile.TemporaryDirectory() as tmp:
+        ws_src = Path(tmp) / "src"
+        traj_root = Path(tmp) / "trajs"
+        store = YamlConfigStore(str(ws_src), trajectories_root=str(traj_root))
+        node = SimpleNamespace(
+            _lock=threading.Lock(),
+            _joints_rad=[0.0, 0.3, 0.9, 0.0, 1.2, 0.0],
+            _tcp_pose={"x": -0.25, "y": 0.0, "z": 0.45, "qx": 1.0, "qy": 0.0, "qz": 0.0, "qw": 0.0},
+            _tool_state={
+                "active_tool_id": "suction_evs01",
+                "quicklink_locked": True,
+                "quicklink_power_on": True,
+                "suction_vacuum_kpa": -58.0,
+                "suction_attached": True,
+                "gripper_position": None,
+                "gripper_grasped": False,
+                "screwdriver_running": False,
+                "screwdriver_phase": "OFFLINE",
+                "screwdriver_torque": False,
+                "screwdriver_link_ok": False,
+                "state_valid": True,
+            },
+            _teach={
+                "active": False, "session_name": "", "control_mode": "idle",
+                "drag_active": False, "drag_mode": "multi_6d", "singular_wall": True,
+                "checkpoints": [], "endpoint": None, "endpoint_locked": False,
+                "last_saved_dir": "", "spacemouse_started_by_teach": False,
+            },
+            yaml_store=store,
+            log_event=lambda *_a, **_k: None,
+        )
+        for mname in ("_teach_snapshot_unlocked", "_infer_tool_fields_from_live_unlocked", "_capture_live_waypoint_unlocked", "_renumber_default_checkpoints_unlocked", "teach_control"):
+            setattr(node, mname, getattr(DebugUiRosBridge, mname).__get__(node, SimpleNamespace))
+        assert node.teach_control({"action": "start_session", "session_name": "s1"})["ok"]
+        add_r = node.teach_control({"action": "add_checkpoint", "capture_live_tool": True})
+        assert add_r["ok"], add_r
+        wp = add_r["waypoint"]
+        assert wp["tool"] == "suction_evs01"
+        assert wp["task"] == "pick"
+        assert wp["tool_action"] == "suck"
+        assert wp["hold_monitor"] == "suction_attached"
+        assert wp["tool_params"]["target_vacuum_pct"] == 58
+        assert wp["tool_snapshot"]["suction_attached"] is True
+
+        sync_r = node.teach_control({"action": "sync_live_tool_state"})
+        assert sync_r["ok"] and sync_r["live_tool"]["tool"] == "suction_evs01"
+
+        upd_r = node.teach_control({
+            "action": "update_checkpoint",
+            "kind": "cp",
+            "index": 0,
+            "task": "place",
+            "tool_action": "release",
+            "hold_monitor": "none",
+            "dwell_s": 0.4,
+        })
+        assert upd_r["ok"], upd_r
+        assert upd_r["waypoint"]["task"] == "place"
+        assert upd_r["waypoint"]["tool_action"] == "release"
+        assert upd_r["waypoint"]["dwell_s"] == 0.4
+
+    # 4) UI DOM assertions
+    html_path = Path(__file__).resolve().parent.parent / "rm_debug_ui" / "static" / "index.html"
+    html = html_path.read_text(encoding="utf-8")
+    for dom_id in ("teach-live-tool-bar", "cp-tool-editor", "teach-auto-capture-tool", "cpe-tool", "cpe-action", "cpe-hold", "cpe-on-fail"):
+        assert f'id="{dom_id}"' in html, f"missing #{dom_id}"
+    assert "http://" not in html and "https://" not in html
+    ids = re.findall(r'\bid="([^"]+)"', html)
+    dups = sorted({i for i in ids if ids.count(i) > 1})
+    assert not dups, f"Duplicate DOM IDs: {dups}"

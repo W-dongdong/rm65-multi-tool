@@ -15,10 +15,10 @@
 | 设备 | 物理接口 | 通信协议 / 驱动 | 规划配置与关键注意事项 |
 | :--- | :--- | :--- | :--- |
 | **睿尔曼 RM65-6F** | 以太网直连 Jetson | TCP/UDP（`rm_driver` 接管） | 默认臂 IP `192.168.1.18:8080`；UDP 主动上报至 `udp_ip`（默认 `192.168.1.10:8089`）；真机需确认 `arm_type` 为 `65-6f` 还是 `65-6fb` |
-| **朝闻道 QuickLink L2** | 机械臂末端 RS485 | Modbus-RTU | 规划 Slave ID `1`，统一波特率 `115200, 8N1`；控制机械锁紧/解锁与工具侧 24V 电源开关 |
-| **钧舵 JODELLEVS01 吸盘** | 经快换直通 RS485 | Modbus-RTU | 规划 Slave ID `2`；24V 供电（3.5W）；控制抽气/破真空，读取真空度与吸附状态 |
+| **朝闻道 QuickLink L2** | 机械臂末端 RS485 | Modbus-RTU | 真机实测 **Slave ID `83`**（固件 `0x010B` / V1.11），`115200, 8N1`；控制机械锁紧/解锁与工具侧 24V 电源开关 |
+| **钧舵 JODELLEVS01 吸盘** | 经快换直通 RS485 | Modbus-RTU | 真机实测 **Slave ID `9`**（固件 `0x0101` / V1.1），24V 供电；控制抽气/破真空，读取真空度与吸附状态 |
 | **知行 CTAG2F90-D 夹爪** | 经快换直通 RS485 | Modbus-RTU | 规划 Slave ID `3`；24V 供电（最大 1A）；控制开合位置/力控，读取行程与夹持状态 |
-| **定制电动螺丝刀** | 经快换直通 RS485 | Modbus-RTU（继电器转 485） | 规划 Slave ID `4`；**红线：动力电必须确认走独立外部电源，严防烧毁 RM65 末端 1.5A 电源口** |
+| **定制电动螺丝刀** | **Jetson USB 串口 → ESP32** | ASCII 串口协议（`115200 8N1`） | 见 `jetson_screw_proto.md` & `esp32/esp32.ino`（`GPIO27` 继电器 / `GPIO2` 扭力锁存，不再占用 RS485 ID `4`）；**红线：动力电走独立外部电源** |
 | **SpaceMouse Compact** | Jetson USB | `spacenavd` → `spacenav` 节点 | 6DoF 速度话题 `/spacenav/twist` + 2 个物理按键 `/spacenav/joy` |
 | **Intel D435i + D455** | Jetson USB 3.0 | `realsense2_camera` | 通过 `serial_no` 区分（D435i 装机械臂端 `/cam_wrist`，D455 俯视 `/cam_overhead`）；默认 `640×480 @ 30Hz` 保护 USB 3.0 带宽 |
 
@@ -141,7 +141,7 @@
    - **钧舵 EVS01 电动吸盘**：已提取 V1.1 完整 Modbus 协议、`EvsClawControl_01` SDK 源码与 12 芯线序（出厂默认 `115200 8N1`、ID `9`）。
    - **知行 CTAG2F90-D 夹爪**：已提取外形尺寸（长 `205~222.5mm`、自重 `0.8kg`、`24V/1A`）、9 芯线序及 V1.1.1 通用临时区协议（`0x0100~0x0614`）；注意出厂默认 ID `1` 与快换冲突，**上机前必须单台改设为 ID `3`** 并用 1 分钟只读确认伺服版寄存器偏移。
 2. **仅剩的待补/待测项**：
-   - **定制电动螺丝刀 RS485 继电器**：待向甲方/电控确认具体继电器型号与寄存器表（是否支持正反转），并物理核实动力电走独立电源（推荐经快换 `10pin` 扩展 IO 模块透传）。
+   - **定制电动螺丝刀（ESP32 方案已合并入 `rm_tool_manager`）**：`screw_fix` 分支已整合 `Esp32ScrewdriverDriver`、`esp32/esp32.ino` 与 Web UI 螺丝刀专页调试台；接真机前请逐项完成 `rm_screw_ws/src/rm_tool_manager/jetson_screw_proto.md` §7 的 7 项台架验证（触点极性/下拉、首颗双脉冲、扭力锁存、换孔循环、STOP/断链、挂载卸载顺序、串口参数），并核实动力电走独立电源。
    - **4 套装配体 `tcp_offset_xyz` 实测**：装好转接板、吸嘴与批头后，用游标卡尺测出真实末端长度并填入配置。
 
 ### 5.3 后续待开发的 3 个 ROS 2 功能包 + Gazebo
@@ -199,4 +199,3 @@ sudo systemctl stop spacenavd
 - `~/Desktop/robot_arm_dev/docs/rm_tool_manager_and_hardware_guide.md` — **末端机械组合、电气线序、3 款末端完整 Modbus-RTU 协议与 `rm_tool_manager` 架构设计手册**
 - `~/Desktop/robot_arm_dev/docs/rm_data_recorder_dev_guide.md` — 数据记录模块详细接口、消息字段、参数与实测报告
 - `~/Desktop/robot_arm_dev/docs/community_audit_and_reuse_plan.md` — 社区开源仓库源码级审计与后续复用清单
-

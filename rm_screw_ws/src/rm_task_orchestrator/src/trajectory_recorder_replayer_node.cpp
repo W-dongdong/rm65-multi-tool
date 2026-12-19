@@ -16,6 +16,7 @@
 #include "rcl_interfaces/msg/set_parameters_result.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "rm_ros_interfaces/msg/jointpos.hpp"
+#include "rm_screw_interfaces/msg/tool_system_state.hpp"
 #include "rm_task_orchestrator/scurve_trajectory_planner.hpp"
 #include "rm_task_orchestrator/srv/trajectory_record_control.hpp"
 #include "rm_task_orchestrator/srv/trajectory_replay_control.hpp"
@@ -54,6 +55,17 @@ public:
     this->declare_parameter<bool>("enable_auto_arch_replan", true);
     this->declare_parameter<double>("min_safe_z_m", 0.02);
     this->declare_parameter<double>("safe_arch_z_m", 0.24);
+    this->declare_parameter<bool>("monitor_gripper_grasp", false);
+    this->declare_parameter<int>("empty_grasp_debounce_count", 3);
+    this->declare_parameter<double>("return_to_start_speed_scale", 0.35);
+    this->declare_parameter<bool>("exit_on_empty_grasp_abort", false);
+
+    monitor_gripper_grasp_ = this->get_parameter("monitor_gripper_grasp").as_bool();
+    empty_grasp_debounce_count_ =
+      std::max(1, static_cast<int>(this->get_parameter("empty_grasp_debounce_count").as_int()));
+    return_to_start_speed_scale_ =
+      std::clamp(this->get_parameter("return_to_start_speed_scale").as_double(), 0.05, 1.0);
+    exit_on_empty_grasp_abort_ = this->get_parameter("exit_on_empty_grasp_abort").as_bool();
 
     output_root_dir_ = expand_user_path(this->get_parameter("output_root_dir").as_string());
     control_rate_hz_ = std::max(10.0, this->get_parameter("control_rate_hz").as_double());
@@ -174,6 +186,27 @@ public:
         std::lock_guard<std::mutex> lock(state_mutex_);
         pose_actual_ = *msg;
         has_arm_pose_ = true;
+      });
+
+    sub_tool_state_ = this->create_subscription<rm_screw_interfaces::msg::ToolSystemState>(
+      "/tool_manager/state", 20,
+      [this](const rm_screw_interfaces::msg::ToolSystemState::SharedPtr msg) {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        if (!replaying_ || returning_to_start_abort_ || !monitor_gripper_grasp_) {
+          empty_grasp_streak_ = 0;
+          return;
+        }
+        if (msg->state_valid && msg->active_tool_id == "gripper_90d" && !msg->gripper_grasped) {
+          ++empty_grasp_streak_;
+          if (empty_grasp_streak_ >= empty_grasp_debounce_count_) {
+            std::string abort_msg;
+            (void)trigger_return_to_start_and_abort_locked(
+              "Gripper empty/drop detected during replay", abort_msg);
+            RCLCPP_ERROR(this->get_logger(), "AUTO-ABORT: %s", abort_msg.c_str());
+          }
+        } else {
+          empty_grasp_streak_ = 0;
+        }
       });
 
     pub_movej_ = this->create_publisher<rm_ros_interfaces::msg::Jointpos>(
@@ -332,10 +365,42 @@ private:
     std::shared_ptr<rm_task_orchestrator::srv::TrajectoryReplayControl::Response> res)
   {
     std::lock_guard<std::mutex> lock(state_mutex_);
+    if (req->action == "set_start") {
+      if (!has_joint_state_) {
+        res->success = false;
+        res->message = "Cannot record start position before receiving /joint_states";
+        return;
+      }
+      start_q_ = q_actual_;
+      has_start_q_ = true;
+      res->success = true;
+      res->message = "Start position saved";
+      return;
+    }
+
+    if (req->action == "reset_abort") {
+      aborted_ = false;
+      returning_to_start_abort_ = false;
+      empty_grasp_streak_ = 0;
+      res->success = true;
+      res->message = "Abort latch cleared";
+      return;
+    }
+
+    if (req->action == "return_to_start_and_abort" || req->action == "abort_empty_grasp") {
+      std::string msg;
+      res->success = trigger_return_to_start_and_abort_locked(
+        "Empty-grasp abort requested", msg);
+      res->message = msg;
+      return;
+    }
+
     if (req->action == "stop") {
       replaying_ = false;
+      returning_to_start_abort_ = false;
       replay_samples_.clear();
       replay_idx_ = 0;
+      empty_grasp_streak_ = 0;
       pub_stop_->publish(std_msgs::msg::Empty());
       res->success = true;
       res->message = "Replay stopped";
@@ -344,6 +409,11 @@ private:
     }
 
     if (req->action == "play") {
+      if (aborted_) {
+        res->success = false;
+        res->message = "Program ABORTED (empty grasp); call reset_abort or restart before playing";
+        return;
+      }
       if (replaying_) {
         res->success = false;
         res->message = "Already replaying a trajectory";
@@ -390,6 +460,10 @@ private:
         queue.push_back(q);
       }
 
+      start_q_ = loaded.samples[0].q;
+      has_start_q_ = true;
+      empty_grasp_streak_ = 0;
+      returning_to_start_abort_ = false;
       replay_samples_ = std::move(queue);
       replay_idx_ = 0;
       replaying_ = true;
@@ -414,11 +488,74 @@ private:
     res->message = "Unknown replay action: " + req->action;
   }
 
+  bool trigger_return_to_start_and_abort_locked(
+    const std::string & reason, std::string & out_msg)
+  {
+    replaying_ = false;
+    replay_samples_.clear();
+    replay_idx_ = 0;
+    empty_grasp_streak_ = 0;
+    aborted_ = true;
+    pub_stop_->publish(std_msgs::msg::Empty());
+
+    if (!has_joint_state_ || !has_start_q_) {
+      returning_to_start_abort_ = false;
+      out_msg = reason + " (no start_q/joint_state; stopped in place & aborted)";
+      RCLCPP_ERROR(this->get_logger(), "%s", out_msg.c_str());
+      if (exit_on_empty_grasp_abort_) {
+        rclcpp::shutdown();
+      }
+      return true;
+    }
+
+    double max_diff = 0.0;
+    for (std::size_t j = 0; j < 6; ++j) {
+      max_diff = std::max(max_diff, std::abs(q_actual_[j] - start_q_[j]));
+    }
+    if (max_diff <= 0.005) {
+      returning_to_start_abort_ = false;
+      out_msg = reason + " (already at start; aborted)";
+      RCLCPP_ERROR(this->get_logger(), "%s", out_msg.c_str());
+      if (exit_on_empty_grasp_abort_) {
+        rclcpp::shutdown();
+      }
+      return true;
+    }
+
+    PlannedTrajectory ret_traj;
+    std::string err;
+    if (!planner_.plan_point_to_point(
+          q_actual_, start_q_, 1.0 / control_rate_hz_, return_to_start_speed_scale_, ret_traj, err))
+    {
+      returning_to_start_abort_ = false;
+      out_msg = reason + " (return-to-start plan failed: " + err + "; aborted in place)";
+      RCLCPP_ERROR(this->get_logger(), "%s", out_msg.c_str());
+      if (exit_on_empty_grasp_abort_) {
+        rclcpp::shutdown();
+      }
+      return false;
+    }
+
+    replay_samples_.clear();
+    replay_samples_.reserve(ret_traj.samples.size());
+    for (const auto & s : ret_traj.samples) {
+      replay_samples_.push_back(s.q);
+    }
+    replay_idx_ = 0;
+    replaying_ = true;
+    returning_to_start_abort_ = true;
+    out_msg = reason + " -> returning to start (" +
+      std::to_string(replay_samples_.size()) + " ticks) and aborting program";
+    RCLCPP_ERROR(this->get_logger(), "%s", out_msg.c_str());
+    return true;
+  }
+
   void on_replay_tick()
   {
     std::array<double, 6> q_cmd{};
     bool should_pub = false;
     bool finished_now = false;
+    bool finished_abort_return = false;
     {
       std::lock_guard<std::mutex> lock(state_mutex_);
       if (!replaying_) {
@@ -431,6 +568,8 @@ private:
       if (replay_idx_ >= replay_samples_.size()) {
         replaying_ = false;
         finished_now = true;
+        finished_abort_return = returning_to_start_abort_;
+        returning_to_start_abort_ = false;
       }
     }
 
@@ -446,7 +585,17 @@ private:
       pub_movej_->publish(cmd);
     }
     if (finished_now) {
-      RCLCPP_INFO(this->get_logger(), "Trajectory replay FINISHED cleanly");
+      if (finished_abort_return) {
+        RCLCPP_ERROR(
+          this->get_logger(),
+          "Returned to start after empty-grasp abort; program ABORTED%s",
+          exit_on_empty_grasp_abort_ ? " (shutting down)" : "");
+        if (exit_on_empty_grasp_abort_) {
+          rclcpp::shutdown();
+        }
+      } else {
+        RCLCPP_INFO(this->get_logger(), "Trajectory replay FINISHED cleanly");
+      }
     }
   }
 
@@ -466,12 +615,22 @@ private:
   std::vector<TaughtWaypoint> rec_waypoints_;
 
   bool replaying_{false};
+  bool returning_to_start_abort_{false};
+  bool aborted_{false};
+  bool has_start_q_{false};
+  std::array<double, 6> start_q_{};
+  bool monitor_gripper_grasp_{false};
+  int empty_grasp_debounce_count_{3};
+  int empty_grasp_streak_{0};
+  double return_to_start_speed_scale_{0.35};
+  bool exit_on_empty_grasp_abort_{false};
   std::vector<std::array<double, 6>> replay_samples_;
   std::size_t replay_idx_{0};
 
   rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr param_cb_handle_;
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr sub_joint_states_;
   rclcpp::Subscription<geometry_msgs::msg::Pose>::SharedPtr sub_arm_pose_;
+  rclcpp::Subscription<rm_screw_interfaces::msg::ToolSystemState>::SharedPtr sub_tool_state_;
   rclcpp::Publisher<rm_ros_interfaces::msg::Jointpos>::SharedPtr pub_movej_;
   rclcpp::Publisher<std_msgs::msg::Empty>::SharedPtr pub_stop_;
   rclcpp::Service<rm_task_orchestrator::srv::TrajectoryRecordControl>::SharedPtr record_srv_;

@@ -18,6 +18,9 @@ def generate_launch_description():
             DeclareLaunchArgument("serial_port", default_value="/dev/ttyUSB0"),
             DeclareLaunchArgument("controller_type", default_value="-1"),
             DeclareLaunchArgument("heartbeat_hz", default_value="8.0"),
+            # [TEMP_BENCH_BYPASS] Remove after bench testing.
+            DeclareLaunchArgument("bench_bypass_interlocks", default_value="false"),
+            DeclareLaunchArgument("screwdriver_bench_mode", default_value="false"),
             Node(
                 package="rm_tool_manager",
                 executable="tool_manager_node",
@@ -30,6 +33,8 @@ def generate_launch_description():
                         "serial_port": LaunchConfiguration("serial_port"),
                         "controller_type": LaunchConfiguration("controller_type"),
                         "heartbeat_hz": LaunchConfiguration("heartbeat_hz"),
+                        "bench_bypass_interlocks": LaunchConfiguration("bench_bypass_interlocks"),
+                        "screwdriver_bench_mode": LaunchConfiguration("screwdriver_bench_mode"),
                     }
                 ],
             ),

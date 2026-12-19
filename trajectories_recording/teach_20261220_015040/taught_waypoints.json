@@ -1,0 +1,296 @@
+{
+  "session_name": "teach_20261220_015040",
+  "saved_at": "2026-12-20 02:08:20",
+  "checkpoints": [
+    {
+      "name": "CP1",
+      "role": "checkpoint",
+      "motion_type": "joint_scurve",
+      "stop_at_point": false,
+      "tool_action": "none",
+      "joints_rad": [
+        -0.2540022,
+        0.1949863,
+        1.33660021,
+        0.15825405,
+        1.6503337,
+        -3.86849054
+      ],
+      "joints_deg": [
+        -14.553,
+        11.172,
+        76.582,
+        9.067,
+        94.557,
+        -221.648
+      ],
+      "tcp_mm": [
+        -251.02,
+        39.02,
+        340.76
+      ],
+      "quat": [
+        -0.238355,
+        0.96775,
+        -0.079226,
+        -0.019197
+      ],
+      "recorded_at": "01:55:45",
+      "task": "none",
+      "tool": "suction_evs01",
+      "tool_params": {},
+      "hold_monitor": "none",
+      "on_fail": "return_start_abort",
+      "dwell_s": 0.0,
+      "tool_snapshot": {
+        "active_tool_id": "suction_evs01",
+        "quicklink_locked": true,
+        "quicklink_power_on": true,
+        "suction_vacuum_kpa": 2.0,
+        "suction_attached": false,
+        "gripper_position": null,
+        "gripper_grasped": false,
+        "screwdriver_phase": "OFFLINE",
+        "screwdriver_torque": false,
+        "captured_at": "01:55:45"
+      }
+    },
+    {
+      "name": "CP2",
+      "role": "checkpoint",
+      "motion_type": "joint_scurve",
+      "stop_at_point": true,
+      "tool_action": "release",
+      "joints_rad": [
+        0.01202305,
+        0.17333084,
+        1.58112707,
+        0.00029665,
+        1.38134206,
+        -3.60387872
+      ],
+      "joints_deg": [
+        0.689,
+        9.931,
+        90.592,
+        0.017,
+        79.145,
+        -206.487
+      ],
+      "tcp_mm": [
+        -251.43,
+        -3.07,
+        293.04
+      ],
+      "quat": [
+        0.235248,
+        -0.971931,
+        -0.000429,
+        0.002557
+      ],
+      "recorded_at": "01:56:17",
+      "task": "wait",
+      "tool": "suction_evs01",
+      "tool_params": {},
+      "hold_monitor": "none",
+      "on_fail": "return_start_abort",
+      "dwell_s": 1.0,
+      "tool_snapshot": {
+        "active_tool_id": "suction_evs01",
+        "quicklink_locked": true,
+        "quicklink_power_on": true,
+        "suction_vacuum_kpa": 2.0,
+        "suction_attached": false,
+        "gripper_position": null,
+        "gripper_grasped": false,
+        "screwdriver_phase": "OFFLINE",
+        "screwdriver_torque": false,
+        "captured_at": "01:56:17"
+      }
+    },
+    {
+      "name": "CP3",
+      "role": "checkpoint",
+      "motion_type": "joint_scurve",
+      "stop_at_point": true,
+      "tool_action": "suck",
+      "joints_rad": [
+        0.0113774,
+        0.19228155,
+        1.62354802,
+        0.0002792,
+        1.31843476,
+        -3.60000481
+      ],
+      "joints_deg": [
+        0.652,
+        11.017,
+        93.022,
+        0.016,
+        75.541,
+        -206.265
+      ],
+      "tcp_mm": [
+        -253.7,
+        -2.93,
+        279.57
+      ],
+      "quat": [
+        0.233038,
+        -0.972461,
+        -0.000608,
+        0.003303
+      ],
+      "recorded_at": "01:59:57",
+      "task": "place",
+      "tool": "suction_evs01",
+      "tool_params": {
+        "target_vacuum_pct": 60,
+        "min_vacuum_pct": 30,
+        "timeout_s": 3.0,
+        "wait_done": true
+      },
+      "hold_monitor": "suction_attached",
+      "on_fail": "return_start_abort",
+      "dwell_s": 0.0,
+      "tool_snapshot": {
+        "active_tool_id": "suction_evs01",
+        "quicklink_locked": true,
+        "quicklink_power_on": true,
+        "suction_vacuum_kpa": 2.0,
+        "suction_attached": false,
+        "gripper_position": null,
+        "gripper_grasped": false,
+        "screwdriver_phase": "OFFLINE",
+        "screwdriver_torque": false,
+        "captured_at": "01:59:57"
+      }
+    },
+    {
+      "name": "CP4",
+      "role": "checkpoint",
+      "motion_type": "joint_scurve",
+      "stop_at_point": true,
+      "tool_action": "stop",
+      "joints_rad": [
+        0.0078525,
+        0.14771425,
+        1.43440739,
+        0.00504305,
+        1.51036731,
+        -3.58543395
+      ],
+      "joints_deg": [
+        0.45,
+        8.463,
+        82.185,
+        0.289,
+        86.538,
+        -205.43
+      ],
+      "tcp_mm": [
+        -255.47,
+        -2.82,
+        330.26
+      ],
+      "quat": [
+        0.224111,
+        -0.974258,
+        -0.002786,
+        0.024225
+      ],
+      "recorded_at": "02:03:08",
+      "task": "none",
+      "tool": "suction_evs01",
+      "tool_params": {},
+      "hold_monitor": "suction_attached",
+      "on_fail": "return_start_abort",
+      "dwell_s": 0.0,
+      "tool_snapshot": {
+        "active_tool_id": "suction_evs01",
+        "quicklink_locked": true,
+        "quicklink_power_on": true,
+        "suction_vacuum_kpa": 2.0,
+        "suction_attached": false,
+        "gripper_position": null,
+        "gripper_grasped": false,
+        "screwdriver_phase": "OFFLINE",
+        "screwdriver_torque": false,
+        "captured_at": "02:03:08"
+      }
+    }
+  ],
+  "endpoint": {
+    "name": "终点",
+    "role": "end",
+    "motion_type": "joint_scurve",
+    "stop_at_point": true,
+    "tool_action": "release",
+    "joints_rad": [
+      0.78708224,
+      0.60832445,
+      0.74080483,
+      0.00183225,
+      1.78061546,
+      -2.80500016
+    ],
+    "joints_deg": [
+      45.096,
+      34.854,
+      42.445,
+      0.105,
+      102.022,
+      -160.715
+    ],
+    "tcp_mm": [
+      -248.95,
+      -250.28,
+      335.48
+    ],
+    "quat": [
+      0.223871,
+      -0.974602,
+      0.003756,
+      0.004277
+    ],
+    "recorded_at": "02:06:51",
+    "task": "place",
+    "tool": "suction_evs01",
+    "tool_params": {},
+    "hold_monitor": "none",
+    "on_fail": "return_start_abort",
+    "dwell_s": 0.0,
+    "tool_snapshot": {
+      "active_tool_id": "suction_evs01",
+      "quicklink_locked": true,
+      "quicklink_power_on": true,
+      "suction_vacuum_kpa": 2.0,
+      "suction_attached": false,
+      "gripper_position": null,
+      "gripper_grasped": false,
+      "screwdriver_phase": "OFFLINE",
+      "screwdriver_torque": false,
+      "captured_at": "02:06:51"
+    }
+  },
+  "plan_metrics": {
+    "num_samples": 204,
+    "waypoint_count": 5,
+    "duration_sec": 4.0151,
+    "min_z_m": 0.2798,
+    "auto_arch_replans": 0,
+    "linear_time_scales": 0,
+    "max_linear_lateral_err_mm": 0.0,
+    "max_linear_rot_err_deg": 0.0,
+    "final_pos_err_rad": 0.0,
+    "max_abs_vel_deg_s": [
+      57.296,
+      24.804,
+      44.691,
+      11.949,
+      23.728,
+      43.601
+    ]
+  },
+  "planned_at": "2026-12-20 02:08:20"
+}

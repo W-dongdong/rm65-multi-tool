@@ -2,6 +2,7 @@
 
 import json
 import socket
+import time
 from typing import Any, Callable, Dict, Optional
 
 DRAG_MODES = {
@@ -31,27 +32,60 @@ class RealManDragController:
             resp = self._transport(payload)
             return resp if isinstance(resp, dict) else {"raw": resp}
 
+        expected_cmd = str(payload.get("command") or "").strip()
         raw_msg = (json.dumps(payload, separators=(",", ":")) + "\r\n").encode("utf-8")
         sock = None
+        skipped = []
         try:
             sock = socket.create_connection((self.host, self.port), timeout=self.timeout_s)
-            sock.settimeout(self.timeout_s)
+            deadline = time.monotonic() + self.timeout_s
             sock.sendall(raw_msg)
-            chunks = []
-            total = 0
-            while total < 4096:
-                data = sock.recv(4096 - total)
+            buf = b""
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                sock.settimeout(max(0.05, remaining))
+                try:
+                    data = sock.recv(4096)
+                except socket.timeout:
+                    break
                 if not data:
                     break
-                chunks.append(data)
-                total += len(data)
-                if b"\n" in data:
-                    break
-            text = b"".join(chunks).decode("utf-8", errors="replace").strip()
-            if not text:
-                return {"error": "控制器返回空响应"}
-            line = text.splitlines()[0].strip()
-            return json.loads(line)
+                buf += data
+                while b"\n" in buf:
+                    raw_line, buf = buf.split(b"\n", 1)
+                    line = raw_line.decode("utf-8", errors="replace").strip()
+                    if not line:
+                        continue
+                    try:
+                        obj = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if isinstance(obj, dict):
+                        resp_cmd = obj.get("command")
+                        if expected_cmd and resp_cmd is not None and str(resp_cmd) != expected_cmd:
+                            skipped.append(str(resp_cmd))
+                            continue
+                        return obj
+                if len(buf) > 16384:
+                    buf = buf[-4096:]
+
+            tail = buf.decode("utf-8", errors="replace").strip()
+            if tail:
+                try:
+                    obj = json.loads(tail)
+                    if isinstance(obj, dict):
+                        resp_cmd = obj.get("command")
+                        if not (expected_cmd and resp_cmd is not None and str(resp_cmd) != expected_cmd):
+                            return obj
+                        skipped.append(str(resp_cmd))
+                except json.JSONDecodeError:
+                    pass
+            if skipped:
+                sample = ", ".join(skipped[:5])
+                return {"error": f"等待 {expected_cmd or '控制器'} 响应超时（跳过 {len(skipped)} 条无关回包: {sample}）"}
+            return {"error": "控制器返回空响应"}
         except Exception as exc:
             return {"error": f"TCP {self.host}:{self.port} 通信失败: {exc}"}
         finally:

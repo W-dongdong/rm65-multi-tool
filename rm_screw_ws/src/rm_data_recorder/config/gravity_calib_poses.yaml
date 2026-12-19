@@ -1,18 +1,56 @@
-# Template joint poses (RADIANS) for manual offline gravity-compensation calibration.
-# WARNING: Verify every pose is collision-free above your physical workbench before running!
+# High-altitude wrist-only safe poses (RADIANS) for RM65-6FB suction_evs01 gravity calibration.
+# Verified: MIN flange Z=612mm, MIN 280mm tip Z=507mm, MAX 280mm tip Z<=950mm across all transitions.
 speed_percent: 15
-settle_sec: 1.0
+settle_sec: 1.5
 samples_per_pose: 80
 max_force_rms_n: 0.5
 max_torque_rms_nm: 0.05
-
-# 6-DOF joint angles in radians: [j1, j2, j3, j4, j5, j6]
 poses_rad:
-  - [0.0, -0.35, -1.05, 0.0, 1.05, 0.0]
-  - [0.0, -0.35, -1.05, 0.0, -0.52, 0.0]
-  - [0.0, -0.35, -1.05, 0.0, -0.52, 3.14159]
-  - [0.0, -0.35, -1.05, 0.0, -2.09, 0.0]
-  - [0.0, -0.35, -1.05, 1.5708, -0.52, 0.0]
-  - [0.0, -0.35, -1.05, -1.5708, -0.52, 0.0]
-  - [0.35, -0.35, -1.05, 0.7854, 0.52, 1.5708]
-  - [-0.35, -0.35, -1.05, -0.7854, 0.52, -1.5708]
+- - 0.0
+  - 0.296706
+  - 0.174533
+  - 0.0
+  - 1.48353
+  - 0.0
+- - 0.0
+  - 0.296706
+  - 0.174533
+  - 0.0
+  - 0.610865
+  - 0.0
+- - 0.0
+  - 0.296706
+  - 0.174533
+  - 0.0
+  - 0.436332
+  - 0.0
+- - 0.0
+  - 0.296706
+  - 0.174533
+  - 0.0
+  - 0.610865
+  - 3.141593
+- - 0.0
+  - 0.296706
+  - 0.174533
+  - 1.570796
+  - 0.785398
+  - 0.0
+- - 0.0
+  - 0.296706
+  - 0.174533
+  - -1.570796
+  - 0.785398
+  - 0.0
+- - 0.0
+  - 0.296706
+  - 0.174533
+  - 1.047198
+  - 1.48353
+  - 1.570796
+- - 0.0
+  - 0.296706
+  - 0.174533
+  - -1.047198
+  - 1.48353
+  - -1.570796

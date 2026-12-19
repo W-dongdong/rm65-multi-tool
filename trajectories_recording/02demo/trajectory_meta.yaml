@@ -1,0 +1,19 @@
+session_name: 02demo
+trajectory_dir: /home/dong/Desktop/robot_arm_dev/trajectories_recording/02demo
+planner: ruckig_scurve_safe
+created_at_iso: 2026-12-19T19:03:30+08:00
+dt_s: 0.02
+waypoint_count: 4
+duration_sec: 6.6710337887280318
+num_samples: 336
+all_axes_time_synced: true
+final_pos_err_rad: 8.8817841970012523e-16
+max_checkpoint_err_rad: 4.4408920985006262e-16
+max_linear_lateral_err_mm: 0
+max_linear_rot_err_deg: 0
+min_arm_and_tool_z_m: 0.15359927627771536
+auto_arch_replans: 0
+linear_time_scales: 0
+max_abs_vel: [0.60518632688554974, 0.57326200819703077, 0.70085551672533031, 1.5, 0.58572225182866411, 1.0401882696080955]
+max_abs_acc: [2, 2, 2, 3, 2.6400000000000001, 3]
+max_abs_jerk: [8.0000000000000071, 8.0000000000000071, 8.0000000000000071, 12.000000000000011, 12.000000000000011, 12.000000000000011]

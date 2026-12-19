@@ -397,6 +397,53 @@
   .traj-file-meta { font-size: 10.5px; color: var(--muted); font-family: var(--mono); }
   .file-badge-ok { color: #4ade80; font-size: 10.5px; font-family: var(--mono); }
   .file-badge-warn { color: #fbbf24; font-size: 10.5px; font-family: var(--mono); }
+  .live-tool-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 5px 7px;
+    margin-bottom: 6px;
+    border-radius: 6px;
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    font-size: 11px;
+  }
+  .cp-pill {
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 99px;
+    font-size: 10px;
+    font-family: var(--mono);
+    line-height: 1.35;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    color: #cbd5e1;
+    background: rgba(30, 41, 59, 0.75);
+    white-space: nowrap;
+  }
+  .cp-pill-pick { color: #86efac; border-color: rgba(74, 222, 128, 0.55); background: rgba(20, 83, 45, 0.45); }
+  .cp-pill-place { color: #fde68a; border-color: rgba(251, 191, 36, 0.55); background: rgba(120, 53, 15, 0.45); }
+  .cp-pill-screw { color: #d8b4fe; border-color: rgba(192, 132, 252, 0.55); background: rgba(88, 28, 135, 0.45); }
+  .cp-pill-ql { color: #f9a8d4; border-color: rgba(244, 114, 182, 0.55); background: rgba(131, 24, 67, 0.45); }
+  .cp-pill-ok { color: #86efac; border-color: rgba(74, 222, 128, 0.45); background: rgba(20, 83, 45, 0.28); }
+  .cp-pill-warn { color: #fcd34d; border-color: rgba(251, 191, 36, 0.55); background: rgba(120, 53, 15, 0.35); }
+  .cp-editor-box {
+    border: 1px solid rgba(56, 189, 248, 0.55);
+    background: rgba(12, 18, 28, 0.96);
+    border-radius: 8px;
+    padding: 8px;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  }
+  .cp-editor-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px 8px;
+    margin: 6px 0;
+  }
+  .cp-editor-field { display: flex; flex-direction: column; gap: 2px; }
+  .cp-editor-field label { font-size: 10.5px; color: var(--muted); }
+  .cp-editor-field input, .cp-editor-field select { width: 100%; font-size: 11px; }
   .canvas-overlay-top {
     position: absolute;
     left: 10px;
@@ -606,6 +653,60 @@
   .tabs { display: flex; gap: 6px; }
   .tab-pane { display: none; }
   .tab-pane.active { display: block; }
+  .scr-pipe { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 8px 0; }
+  .scr-step {
+    padding: 6px 8px;
+    border: 1px solid #26313d;
+    border-radius: 6px;
+    background: #0d1218;
+    font-size: 11px;
+    text-align: center;
+    color: #5b6d80;
+    transition: all 0.16s ease;
+  }
+  .scr-step strong { display: block; font-family: var(--mono); font-size: 11px; margin-bottom: 2px; }
+  .scr-step.is-active {
+    color: #e6f4ea;
+    border-color: rgba(74, 222, 128, 0.72);
+    background: rgba(20, 83, 45, 0.35);
+    box-shadow: 0 0 10px rgba(74, 222, 128, 0.22);
+  }
+  .scr-step.is-active-warn {
+    color: #fef3c7;
+    border-color: rgba(251, 191, 36, 0.78);
+    background: rgba(120, 53, 15, 0.35);
+    box-shadow: 0 0 10px rgba(251, 191, 36, 0.22);
+  }
+  .scr-banner {
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    border: 1px solid var(--border);
+    background: #0e141b;
+    color: var(--muted);
+    margin: 6px 0;
+  }
+  .scr-banner.warn { border-color: rgba(251, 191, 36, 0.6); background: rgba(120, 53, 15, 0.28); color: #fde68a; }
+  .scr-banner.danger { border-color: rgba(248, 113, 113, 0.72); background: rgba(127, 29, 29, 0.35); color: #fecaca; }
+  .scr-banner.ok { border-color: rgba(74, 222, 128, 0.55); background: rgba(20, 83, 45, 0.25); color: #bbf7d0; }
+  .scr-cfg-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 10px; margin-top: 6px; }
+  .scr-cfg-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); }
+  .scr-cfg-grid input, .scr-cfg-grid select { width: 100%; box-sizing: border-box; }
+  .scr-log-box {
+    max-height: 110px;
+    overflow-y: auto;
+    font-family: var(--mono);
+    font-size: 11px;
+    background: #0b1015;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    margin-top: 6px;
+  }
+  .scr-log-line { padding: 1px 0; border-bottom: 1px dashed #1e293b; color: #94a3b8; }
+  .scr-log-line.ok { color: #86efac; }
+  .scr-log-line.err { color: #fca5a5; }
+  @media (max-width: 900px) { .scr-cfg-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   table { width: 100%; border-collapse: collapse; font-size: 12px; font-family: var(--mono); }
   th, td { border-bottom: 1px solid var(--border); padding: 4px 6px; text-align: left; }
   th { color: var(--muted); font-weight: 600; font-family: inherit; }
@@ -795,12 +896,23 @@
                 <span class="sw-state" id="sw-lbl-teach-sm">关</span>
               </label>
             </div>
+            <div class="live-tool-strip state-box is-off" id="teach-live-tool-bar">
+              <div style="display:flex;align-items:center;gap:5px;min-width:0;flex:1;">
+                <span class="led-dot" id="led-teach-live-tool"></span>
+                <span id="teach-live-tool-txt" style="font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">工具: 未连接</span>
+              </div>
+              <div class="row" style="gap:5px;">
+                <label class="sub" style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;font-size:10.5px;" title="开启后每次标定检查点会自动记录当前真实工具与状态">
+                  <input type="checkbox" id="teach-auto-capture-tool" checked>联动捕获
+                </label>
+                <button class="sm" style="padding:1px 6px;font-size:10.5px;" onclick="toolCmd({target:'quicklink', action:'scan'})">扫描</button>
+              </div>
+            </div>
             <div class="row" style="margin-bottom:6px;flex-wrap:wrap;gap:5px;">
               <select id="teach-motion">
                 <option value="joint_scurve">joint_scurve</option>
                 <option value="linear_scurve">linear_scurve</option>
               </select>
-              <input id="teach-note" placeholder="备注(none)" value="none" style="width:82px;">
               <button class="primary sm" id="btn-teach-cp" onclick="teachAddCheckpoint()" disabled>＋ 标定检查点</button>
               <button class="warn sm" id="btn-teach-end" onclick="teachSetEndpoint()" disabled>◎ 标定终点</button>
               <button class="danger sm" id="btn-teach-del-end" onclick="teachDeleteEndpoint()" disabled>删除终点</button>
@@ -824,7 +936,7 @@
             </div>
             <div class="teach-table-wrap">
               <table style="font-size:11px;">
-                <thead><tr><th>序号/名</th><th>XYZ (mm)</th><th>插值</th><th>操作</th></tr></thead>
+                <thead><tr><th>序号/名</th><th>XYZ (mm)</th><th>任务 / 工具状态</th><th>操作</th></tr></thead>
                 <tbody id="teach-wp-tbody">
                   <tr><td colspan="4" style="text-align:center;color:var(--muted);padding:8px;">请先开启「人手标定」后按顺序标定检查点与终点</td></tr>
                 </tbody>
@@ -878,7 +990,7 @@
             </div>
             <div class="teach-table-wrap" style="max-height:165px;">
               <table style="font-size:11px;">
-                <thead><tr><th>序号/名</th><th>XYZ (mm)</th><th>插值</th><th>操作</th></tr></thead>
+                <thead><tr><th>序号/名</th><th>XYZ (mm)</th><th>任务 / 工具状态</th><th>操作</th></tr></thead>
                 <tbody id="fd-wp-tbody"></tbody>
               </table>
             </div>
@@ -892,6 +1004,89 @@
                 <button class="danger sm" onclick="trajReplay('stop')">⏹ 停止</button>
               </div>
             </div>
+          </div>
+        </div>
+
+        <!-- Shared Flat Checkpoint Tool & Task State Editor -->
+        <div class="cp-editor-box" id="cp-tool-editor" style="display:none;">
+          <div class="row" style="justify-content:space-between;gap:6px;">
+            <span style="font-size:12px;font-weight:700;color:#bae6fd;" id="cpe-title">配置检查点工具状态</span>
+            <button class="sm" onclick="closeCpToolEditor()">关闭</button>
+          </div>
+          <div class="sub" id="cpe-live-hint" style="margin-top:3px;font-family:var(--mono);font-size:10.5px;">实时工具: --</div>
+          <div class="cp-editor-grid">
+            <div class="cp-editor-field">
+              <label>点位名称</label>
+              <input id="cpe-name" placeholder="CP1">
+            </div>
+            <div class="cp-editor-field">
+              <label>插值方式</label>
+              <select id="cpe-motion">
+                <option value="joint_scurve">joint_scurve (关节)</option>
+                <option value="linear_scurve">linear_scurve (直线)</option>
+              </select>
+            </div>
+            <div class="cp-editor-field">
+              <label>任务类型 (task)</label>
+              <select id="cpe-task">
+                <option value="none">none (纯路过)</option>
+                <option value="pick">pick (取件)</option>
+                <option value="place">place (放件)</option>
+                <option value="screw">screw (打螺丝)</option>
+                <option value="change_tool">change_tool (换工具)</option>
+                <option value="wait">wait (等待)</option>
+              </select>
+            </div>
+            <div class="cp-editor-field">
+              <label>工具种类 (tool)</label>
+              <select id="cpe-tool" onchange="onCpeToolChange()">
+                <option value="any">any (不限)</option>
+                <option value="empty_quicklink">empty_quicklink (空载快换)</option>
+                <option value="suction_evs01">suction_evs01 (吸盘)</option>
+                <option value="gripper_90d">gripper_90d (夹爪)</option>
+                <option value="screwdriver">screwdriver (螺丝刀)</option>
+              </select>
+            </div>
+            <div class="cp-editor-field" style="grid-column:span 2;">
+              <label>工具状态 / 动作 (tool_action)</label>
+              <select id="cpe-action" onchange="onCpeActionChange()"></select>
+            </div>
+          </div>
+          <div id="cpe-params-box" style="padding:5px 6px;border-radius:6px;background:rgba(15,23,42,0.65);border:1px solid rgba(51,65,85,0.65);margin-bottom:6px;font-size:11px;"></div>
+          <div class="cp-editor-grid">
+            <div class="cp-editor-field">
+              <label>途经监护 (hold_monitor)</label>
+              <select id="cpe-hold">
+                <option value="none">none (不监护)</option>
+                <option value="suction_attached">suction_attached (吸附防掉)</option>
+                <option value="gripper_grasped">gripper_grasped (夹持防掉)</option>
+              </select>
+            </div>
+            <div class="cp-editor-field">
+              <label>异常策略 (on_fail)</label>
+              <select id="cpe-on-fail">
+                <option value="return_start_abort">回起点并终止程序</option>
+                <option value="pause">原地暂停等人工</option>
+                <option value="continue">仅告警继续</option>
+              </select>
+            </div>
+            <div class="cp-editor-field">
+              <label>稳态停顿 dwell_s (秒)</label>
+              <input type="number" id="cpe-dwell" min="0" max="60" step="0.1" value="0.0">
+            </div>
+            <div class="cp-editor-field" style="justify-content:flex-end;">
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;color:#e2e8f0;">
+                <input type="checkbox" id="cpe-stop-at">到位停稳 (stop_at_point)
+              </label>
+            </div>
+          </div>
+          <div class="row" style="flex-wrap:wrap;gap:5px;justify-content:space-between;">
+            <div class="row" style="flex-wrap:wrap;gap:4px;">
+              <button class="sm" onclick="captureLiveIntoEditor()">📡 从真实工具捕获</button>
+              <button class="sm" onclick="fillEditorToolDefaults()">📋 填入默认参数</button>
+              <button class="warn sm" onclick="testRunEditorTool()">⚡ 试执行该点状态</button>
+            </div>
+            <button class="ok sm" onclick="saveCpToolEditor()">💾 保存该点配置</button>
           </div>
         </div>
 
@@ -1011,8 +1206,7 @@
           <option value="folder" selected>folder</option>
           <option value="mcap">mcap</option>
         </select>
-        <label style="font-size:11px;color:var(--muted)"><input type="checkbox" id="dr-agg" checked> 聚合</label>
-        <label style="font-size:11px;color:var(--muted)"><input type="checkbox" id="dr-drv"> 含驱动</label>
+        <label style="font-size:11px;color:var(--muted)" title="开启后同步遥测并启用工具头重力补偿"><input type="checkbox" id="dr-agg" checked> 工具头补偿</label>
         <label class="sw-ctl" title="开启/关闭 data_recorder；关闭时终止进程并清理缓存">
           <input type="checkbox" id="sw-proc-data_recorder" onchange="onProcToggle('data_recorder', this.checked)">
           <span class="sw-track"><span class="sw-thumb"></span></span>
@@ -1356,8 +1550,8 @@
   <!-- Panel 3: RS485 QuickLink & 4 Tools -->
   <div class="card span-6">
     <div class="card-title">
-      <span>③ RS485 快换与末端工具调试台</span>
-      <span class="sub">统一接口 /tool_manager/control</span>
+      <span>③ 快换与末端工具调试台</span>
+      <span class="sub">RS485 (快换/吸盘/夹爪) · ESP32 USB 串口 (螺丝刀)</span>
     </div>
 
     <div class="section-box state-box is-off" id="card-quicklink">
@@ -1365,19 +1559,42 @@
         <span><span class="led-dot" id="led-card-quicklink"></span>QuickLink L2 快换头</span>
         <span id="ql-status" class="sub">锁紧: -- · 供电: --</span>
       </div>
-      <div class="row">
+      <div class="row" style="flex-wrap:wrap;gap:5px;">
+        <button class="ok" onclick="toolCmd({target:'quicklink', action:'lock'})">闭锁 (Lock)</button>
+        <button class="danger" onclick="confirmUnmount()">开锁 (断电+解锁)</button>
+        <button onclick="toolCmd({target:'quicklink', action:'power_off'})">仅断工具电</button>
+        <button onclick="toolCmd({target:'quicklink', action:'status'})">刷新状态</button>
+        <button class="primary" onclick="toolCmd({target:'quicklink', action:'scan'})">扫描识别</button>
+      </div>
+      <div class="row" style="margin-top:5px;flex-wrap:wrap;gap:5px;">
         <select id="ql-mount-tool">
+          <option value="auto" selected>自动识别 (扫描设备)</option>
           <option value="suction_evs01">吸盘 suction_evs01</option>
           <option value="gripper_90d">夹爪 gripper_90d</option>
           <option value="screwdriver">螺丝刀 screwdriver</option>
         </select>
-        <button class="primary" onclick="toolCmd({target:'quicklink', action:'mount', tool_profile: val('ql-mount-tool')})">安全挂载</button>
-        <button class="danger" onclick="confirmUnmount()">安全卸载</button>
-        <button onclick="toolCmd({target:'quicklink', action:'power_off'})">仅断工具电</button>
-        <button onclick="toolCmd({target:'quicklink', action:'status'})">刷新状态</button>
+        <button class="primary" onclick="toolCmd({target:'quicklink', action:'mount', tool_profile: val('ql-mount-tool')})">安全挂载(锁紧+识别)</button>
       </div>
     </div>
 
+    <!-- [TEMP_BENCH_BYPASS] Remove after real-hardware bench testing -->
+    <div class="scr-banner danger" id="card-temp-bypass" style="margin:6px 0;">
+      <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px;">
+        <span style="font-size:11.5px;"><b>[临时测试后门 · 测完删除]</b> 绕开工具头互锁与锁紧/上电保护</span>
+        <label class="sw-ctl sw-danger" title="临时跳过串工具、锁紧、上电与卸载防热插拔拦截">
+          <input type="checkbox" id="sw-bench-bypass" onchange="onBenchBypassToggle('bench_bypass_interlocks', this.checked)">
+          <span class="sw-track"><span class="sw-thumb"></span></span>
+          <span class="sw-state" id="sw-lbl-bench-bypass">关</span>
+        </label>
+      </div>
+    </div>
+
+    <div class="tabs" style="margin:8px 0;">
+      <button class="sm active" id="ttab-btn-overview" onclick="switchToolTab('overview')">三工具总览</button>
+      <button class="sm" id="ttab-btn-screwdriver" onclick="switchToolTab('screwdriver')">🔩 螺丝刀头调试 (ESP32)</button>
+    </div>
+
+    <div class="tab-pane active" id="ttab-overview">
     <div class="grid-3">
       <div class="section-box state-box is-off" id="card-suction">
         <div class="section-head"><span><span class="led-dot" id="led-card-suction"></span>钧舵吸盘 EVS01</span></div>
@@ -1385,16 +1602,25 @@
           <div class="kv-k">真空度 / 吸附</div>
           <div class="kv-v" id="suc-val">-- kPa</div>
         </div>
-        <div class="row" style="margin-bottom:6px;">
+        <div class="row" style="margin-bottom:4px;">
+          <span class="sub">目标</span>
           <input type="range" id="suc-pct-r" min="10" max="70" value="60" oninput="syncNum('suc-pct', this.value)">
-          <input type="number" id="suc-pct" min="10" max="70" value="60" style="width:52px" oninput="syncRng('suc-pct-r', this.value)">
+          <input type="number" id="suc-pct" min="10" max="70" value="60" style="width:50px" oninput="syncRng('suc-pct-r', this.value)">
           <span class="sub">%</span>
         </div>
-        <div class="row">
-          <button class="ok sm" onclick="toolCmd({target:'suction', action:'suck', value: num('suc-pct')})">吸取</button>
-          <button class="warn sm" onclick="toolCmd({target:'suction', action:'release'})">吹气释放</button>
-          <button class="sm" onclick="toolCmd({target:'suction', action:'stop'})">停</button>
+        <div class="row" style="margin-bottom:6px;flex-wrap:wrap;gap:4px;">
+          <span class="sub">保压</span><input type="number" id="suc-min-pct" min="0" max="70" value="30" style="width:46px"><span class="sub">%</span>
+          <span class="sub">超时</span><input type="number" id="suc-timeout-s" min="0.5" max="25.5" step="0.5" value="3.0" style="width:48px"><span class="sub">s</span>
+          <label class="sub" style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;"><input type="checkbox" id="suc-wait-done" checked>等待吸附</label>
         </div>
+        <div class="row" style="flex-wrap:wrap;gap:4px;">
+          <button class="ok sm" onclick="suckCmd()">吸取</button>
+          <button class="warn sm" onclick="toolCmd({target:'suction', action:'release'})">吹气释放</button>
+          <button class="sm" onclick="toolCmd({target:'suction', action:'stop'})">停泵保压</button>
+          <button class="sm" onclick="toolCmd({target:'suction', action:'clear_fault'})">清故障</button>
+          <button class="primary sm" onclick="saveSuctionConfig()">保存默认</button>
+        </div>
+        <div class="sub" id="suc-cfg-status" style="margin-top:4px;font-size:10.5px;"></div>
       </div>
 
       <div class="section-box state-box is-off" id="card-gripper">
@@ -1406,21 +1632,29 @@
         <div class="row" style="margin-bottom:4px;">
           <span class="sub">目标</span>
           <input type="range" id="grp-pos-r" min="0" max="90" value="45" oninput="syncNum('grp-pos', this.value)">
-          <input type="number" id="grp-pos" min="0" max="90" value="45" style="width:52px" oninput="syncRng('grp-pos-r', this.value)">
+          <input type="number" id="grp-pos" min="0" max="90" value="45" style="width:50px" oninput="syncRng('grp-pos-r', this.value)">
+          <span class="sub">mm</span>
         </div>
-        <div class="row" style="margin-bottom:6px;">
-          <span class="sub">速</span><input type="number" id="grp-spd" min="1" max="100" value="50" style="width:46px">
-          <span class="sub">力</span><input type="number" id="grp-frc" min="1" max="100" value="50" style="width:46px">
+        <div class="row" style="margin-bottom:6px;flex-wrap:wrap;gap:4px;">
+          <span class="sub">速</span><input type="number" id="grp-spd" min="1" max="100" value="40" style="width:44px">
+          <span class="sub">力</span><input type="number" id="grp-frc" min="1" max="100" value="40" style="width:44px">
+          <span class="sub">夹空</span><input type="number" id="grp-empty-margin" min="0.2" max="20" step="0.5" value="2.0" style="width:46px"><span class="sub">mm</span>
+          <label class="sub" style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;"><input type="checkbox" id="grp-wait-done" checked>等待到位</label>
         </div>
-        <div class="row">
-          <button class="sm" onclick="toolCmd({target:'gripper', action:'open', aux_value:num('grp-spd'), limit_value:num('grp-frc'), wait_done:true})">全开</button>
-          <button class="primary sm" onclick="toolCmd({target:'gripper', action:'move', value:num('grp-pos'), aux_value:num('grp-spd'), limit_value:num('grp-frc'), wait_done:true})">定位</button>
-          <button class="ok sm" onclick="toolCmd({target:'gripper', action:'close', aux_value:num('grp-spd'), limit_value:num('grp-frc'), wait_done:true})">闭合</button>
+        <div class="row" style="flex-wrap:wrap;gap:4px;">
+          <button class="ok sm" onclick="toolCmd({target:'gripper', action:'grasp', value:num('grp-frc'), aux_value:num('grp-spd'), limit_value:num('grp-frc'), wait_done:$('grp-wait-done').checked})">力控夹取</button>
+          <button class="sm" onclick="toolCmd({target:'gripper', action:'open', aux_value:num('grp-spd'), limit_value:num('grp-frc'), wait_done:$('grp-wait-done').checked})">全开</button>
+          <button class="primary sm" onclick="toolCmd({target:'gripper', action:'move', value:num('grp-pos'), aux_value:num('grp-spd'), limit_value:num('grp-frc'), wait_done:$('grp-wait-done').checked})">定位</button>
+          <button class="sm" onclick="toolCmd({target:'gripper', action:'close', aux_value:num('grp-spd'), limit_value:num('grp-frc'), wait_done:$('grp-wait-done').checked})">闭合</button>
+          <button class="warn sm" onclick="toolCmd({target:'gripper', action:'clear_alarm'})">清报警</button>
+          <button class="sm" onclick="toolCmd({target:'gripper', action:'enable'})">使能</button>
+          <button class="primary sm" onclick="saveGripperConfig()">保存默认</button>
         </div>
+        <div class="sub" id="grp-cfg-status" style="margin-top:4px;font-size:10.5px;"></div>
       </div>
 
       <div class="section-box state-box is-off" id="card-screwdriver">
-        <div class="section-head"><span><span class="led-dot" id="led-card-screwdriver"></span>电动螺丝刀</span></div>
+        <div class="section-head"><span><span class="led-dot" id="led-card-screwdriver"></span>电动螺丝刀 (ESP32)</span><button class="sm" style="padding:1px 6px;font-size:10px;" onclick="switchToolTab('screwdriver')">进入专页 →</button></div>
         <div class="kv-box" style="margin-bottom:6px;">
           <div class="kv-k">阶段 / 扭力</div>
           <div class="kv-v" id="scr-val">OFF</div>
@@ -1430,6 +1664,145 @@
           <button class="sm" onclick="toolCmd({target:'screwdriver', action:'rotate'})">仅转动</button>
           <button class="danger sm" onclick="toolCmd({target:'screwdriver', action:'stop'})">停止</button>
         </div>
+      </div>
+    </div>
+    </div>
+
+    <div class="tab-pane" id="ttab-screwdriver">
+      <!-- [TEMP_BENCH_BYPASS] Standalone screwdriver bench mode -->
+      <div class="scr-banner warn" id="card-scr-bench-mode" style="margin:0 0 6px;">
+        <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px;">
+          <span style="font-size:11.5px;"><b>[螺丝刀台架选项 · 测完删除]</b> 绕开挂载/卸载保护，直连 ESP32 遥测与单步动作</span>
+          <label class="sw-ctl sw-warn" title="开启后无需快换锁紧/上电或卸载 STOP 拦截，直接测试 ESP32">
+            <input type="checkbox" id="sw-scr-bench-mode" onchange="onBenchBypassToggle('screwdriver_bench_mode', this.checked)">
+            <span class="sw-track"><span class="sw-thumb"></span></span>
+            <span class="sw-state" id="sw-lbl-scr-bench-mode">关</span>
+          </label>
+        </div>
+      </div>
+      <div class="scr-banner danger" id="scr-dbg-bench-active" style="display:none;margin:0 0 6px;">
+        ⚠ 台架绕开保护已开启：当前跳过挂载/卸载互锁，请人工确认螺丝刀处于安全位置并独立供电。
+      </div>
+      <!-- Status LED tiles -->
+      <div class="grid-4" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:6px;">
+        <div class="kv-box state-box is-off" id="scr-dbg-link-box">
+          <div class="kv-k"><span class="led-dot" id="led-scr-dbg-link"></span>ESP32 串口链路</div>
+          <div class="kv-v" id="scr-dbg-link">离线</div>
+        </div>
+        <div class="kv-box state-box is-off" id="scr-dbg-phase-box">
+          <div class="kv-k"><span class="led-dot" id="led-scr-dbg-phase"></span>当前阶段</div>
+          <div class="kv-v" id="scr-dbg-phase">OFFLINE</div>
+        </div>
+        <div class="kv-box state-box is-off" id="scr-dbg-run-box">
+          <div class="kv-k"><span class="led-dot" id="led-scr-dbg-run"></span>电机转动 (GPIO27)</div>
+          <div class="kv-v" id="scr-dbg-running">停转</div>
+        </div>
+        <div class="kv-box state-box is-off" id="scr-dbg-tq-box">
+          <div class="kv-k"><span class="led-dot" id="led-scr-dbg-tq"></span>扭力到位 (GPIO2)</div>
+          <div class="kv-v" id="scr-dbg-torque">未到位</div>
+        </div>
+      </div>
+
+      <!-- 4-step state pipeline -->
+      <div class="scr-pipe">
+        <div class="scr-step" id="scr-step-WAIT_NEXT"><strong>WAIT_NEXT</strong>待上钉(首颗双脉冲)</div>
+        <div class="scr-step" id="scr-step-WAIT_ROTATE"><strong>WAIT_ROTATE</strong>已上钉 · 待 ROTATE</div>
+        <div class="scr-step" id="scr-step-RUNNING"><strong>RUNNING</strong>转动中 · 可下压</div>
+        <div class="scr-step" id="scr-step-TORQUE_LATCHED"><strong>TORQUE_LATCHED</strong>扭力锁存 · 可上移</div>
+      </div>
+
+      <div class="scr-banner" id="scr-dbg-hint">等待工具管理节点 (rm_tool_manager) 上线并挂载 screwdriver…</div>
+      <div class="scr-banner danger" id="scr-dbg-fault" style="display:none;">⚠ ESP32 处于 FAULT 状态（可能发生链路超时或异常），请确认安全位置后点击【停止 / 复位 (STOP)】恢复。</div>
+
+      <div class="scr-banner warn" id="scr-dbg-mount-warn" style="display:none;">
+        <div class="row" style="justify-content:space-between;">
+          <span id="scr-dbg-mount-text">当前未挂载 screwdriver 或快换未锁紧上电，控制按钮已受互锁保护。</span>
+          <button class="primary sm" onclick="toolCmd({target:'quicklink', action:'mount', tool_profile:'screwdriver'})">一键安全挂载 screwdriver</button>
+        </div>
+      </div>
+
+      <!-- Control actions -->
+      <div class="section-box" style="margin-top:6px;">
+        <div class="section-head">
+          <span>动作控制与台架单步调试</span>
+          <span class="sub">本轮扭力到位计数: <b id="scr-dbg-count" style="color:var(--text);">0</b> <button class="sm" style="padding:1px 6px;font-size:10px;margin-left:4px;" onclick="resetScrCount()">归零</button></span>
+        </div>
+        <div class="row" style="flex-wrap:wrap;gap:6px;">
+          <button class="ok" id="btn-scr-next" onclick="scrDbgCmd('next')" title="执行 NEXT 上钉，等待 feed_to_rotate_delay_s 后自动发 ROTATE">上钉 + 转动 (NEXT → 延时 → ROTATE)</button>
+          <button class="primary sm" id="btn-scr-feed" onclick="scrDbgCmd('feed')" title="仅发送 NEXT（首颗双脉冲 / 后续拉低送钉），停在 WAIT_ROTATE 便于示波器台架测量">仅上钉 (FEED)</button>
+          <button class="warn sm" id="btn-scr-rotate" onclick="scrDbgCmd('rotate')" title="底层调试：仅在 WAIT_ROTATE 状态下发送 ROTATE 持续拉高 GPIO27">仅转动 (ROTATE)</button>
+          <button class="danger sm" id="btn-scr-stop" onclick="scrDbgStop()">停止 / 复位 (STOP)</button>
+          <button class="sm" id="btn-scr-status" onclick="scrDbgCmd('status')">查询状态 (STATUS)</button>
+        </div>
+        <div class="scr-log-box" id="scr-dbg-log">
+          <div class="scr-log-line">暂无螺丝刀调试命令记录</div>
+        </div>
+      </div>
+
+      <!-- ESP32 Serial & timing config -->
+      <div class="section-box" style="margin-top:6px;">
+        <div class="section-head">
+          <span>ESP32 串口与时序参数 (tools_modbus.yaml)</span>
+          <span class="row" style="gap:4px;">
+            <button class="sm" onclick="loadScrewdriverConfig()">读取 YAML</button>
+            <button class="primary sm" onclick="saveScrewdriverConfig()">保存到 tools_modbus.yaml</button>
+          </span>
+        </div>
+        <div class="row" style="gap:6px;margin-bottom:6px;flex-wrap:wrap;">
+          <span class="sub">检测到的串口</span>
+          <select id="scr-cfg-port-select" style="flex:1;min-width:160px;" onchange="if(this.value) $('scr-cfg-port').value = this.value;">
+            <option value="">（点击刷新扫描 /dev/serial/by-id）</option>
+          </select>
+          <button class="sm" onclick="loadScrewdriverConfig()">刷新串口</button>
+        </div>
+        <div class="scr-cfg-grid">
+          <label>后端模式 (backend)
+            <select id="scr-cfg-backend">
+              <option value="auto">auto (mock用旧继电器/真机用ESP32)</option>
+              <option value="esp32_serial">esp32_serial (强制ESP32)</option>
+              <option value="modbus_relay">modbus_relay (兼容旧继电器)</option>
+            </select>
+          </label>
+          <label>串口路径 (serial_port)
+            <input type="text" id="scr-cfg-port" value="/dev/ttyUSB0">
+          </label>
+          <label>波特率 (baudrate)
+            <input type="number" id="scr-cfg-baud" min="1200" max="2000000" step="100" value="115200">
+          </label>
+          <label>上钉→转动延时 (s)
+            <input type="number" id="scr-cfg-delay" min="0" max="10" step="0.1" value="1.0">
+          </label>
+          <label>双脉冲脉宽 (ms)
+            <input type="number" id="scr-cfg-pulse-on" min="5" max="1000" step="1" value="35">
+          </label>
+          <label>双脉冲间隔 (ms)
+            <input type="number" id="scr-cfg-pulse-gap" min="10" max="5000" step="5" value="100">
+          </label>
+          <label>命令超时 (ms)
+            <input type="number" id="scr-cfg-timeout" min="50" max="5000" step="10" value="300">
+          </label>
+          <label>命令重试次数
+            <input type="number" id="scr-cfg-retries" min="0" max="10" step="1" value="2">
+          </label>
+          <label>链路超时 (ms) / 心跳 (Hz)
+            <span class="row" style="gap:4px;">
+              <input type="number" id="scr-cfg-link-to" min="100" max="10000" step="50" value="500" style="width:55%;">
+              <input type="number" id="scr-cfg-hb" min="0.5" max="50" step="0.5" value="8.0" style="width:45%;">
+            </span>
+          </label>
+        </div>
+        <div class="sub" id="scr-cfg-status" style="margin-top:6px;">提示：保存后同步更新 src/ 与 install/；ESP32 每次连接时会自动通过 PULSE 下发双脉冲时间（脉宽 5~1000ms / 间隔 10~5000ms），重启 tool_manager 生效。</div>
+      </div>
+
+      <!-- Safety quick reference -->
+      <div class="scr-banner" style="margin-top:6px;line-height:1.5;">
+        <b style="color:var(--text);">接线与安全红线速查：</b>
+        <code>GPIO27</code> 继电器（高有效 + 外加下拉，禁止直驱裸线圈） ·
+        <code>GPIO2</code> 扭力到位（<code>INPUT_PULLDOWN</code>，高有效锁存） ·
+        <code>115200 8N1</code>（不再占用 RS485 ID 4） ·
+        <b>电机动力电走独立外部电源</b>（严禁接 RM65 末端 1.5A 口） ·
+        扭力未到位拉低只停转不送钉，<b>扭力到位后拉低会触发自动上钉</b> ·
+        快换挂载/卸载前强制先确认 ESP32 <code>STOP</code>。
       </div>
     </div>
   </div>
@@ -1871,6 +2244,252 @@ async function saveOrchYaml() {
   toast(r.message, !r.ok);
 }
 
+let toolBypassState = { bench_bypass_interlocks: false, screwdriver_bench_mode: false };
+
+async function loadToolBypassParams() {
+  try {
+    const r = await postJson('/api/params/get', { group: 'tool_manager' });
+    if (r.ok && r.params) {
+      toolBypassState.bench_bypass_interlocks = !!r.params.bench_bypass_interlocks;
+      toolBypassState.screwdriver_bench_mode = !!r.params.screwdriver_bench_mode;
+      setSwitchVisual('sw-bench-bypass', 'sw-lbl-bench-bypass', toolBypassState.bench_bypass_interlocks);
+      setSwitchVisual('sw-scr-bench-mode', 'sw-lbl-scr-bench-mode', toolBypassState.screwdriver_bench_mode);
+    }
+  } catch (e) {}
+}
+
+async function onBenchBypassToggle(key, turnOn) {
+  const swId = key === 'bench_bypass_interlocks' ? 'sw-bench-bypass' : 'sw-scr-bench-mode';
+  const lblId = key === 'bench_bypass_interlocks' ? 'sw-lbl-bench-bypass' : 'sw-lbl-scr-bench-mode';
+  if (turnOn) {
+    const warnMsg = key === 'bench_bypass_interlocks'
+      ? '⚠ [临时测试后门]\n即将绕开所有工具头互锁与锁紧/上电/防热插拔保护！\n请确认周边安全且清楚当前物理挂的是哪个工具。确认开启吗？'
+      : '⚠ [螺丝刀台架选项]\n即将开启螺丝刀台架模式：绕开挂载/卸载保护，允许直接读写 ESP32。\n请确认电源与触点极性安全。确认开启吗？';
+    if (!confirm(warnMsg)) {
+      setSwitchVisual(swId, lblId, false);
+      return;
+    }
+  }
+  setSwitchBusy(swId, true);
+  try {
+    const r = await postJson('/api/params/set', { group: 'tool_manager', params: { [key]: !!turnOn } });
+    if (r.ok) {
+      toolBypassState[key] = !!turnOn;
+      setSwitchVisual(swId, lblId, !!turnOn);
+      toast(turnOn ? `已开启 ${key}（测完请关闭并删除）` : `已关闭 ${key}`, false);
+    } else {
+      setSwitchVisual(swId, lblId, !turnOn);
+      toast(r.message || '设置失败（请确认 rm_tool_manager 已运行）', true);
+    }
+  } finally {
+    setSwitchBusy(swId, false);
+  }
+}
+
+function switchToolTab(t) {
+  const isScr = (t === 'screwdriver');
+  $('ttab-overview').classList.toggle('active', !isScr);
+  $('ttab-screwdriver').classList.toggle('active', isScr);
+  $('ttab-btn-overview').classList.toggle('active', !isScr);
+  $('ttab-btn-screwdriver').classList.toggle('active', isScr);
+  if (isScr) loadScrewdriverConfig();
+loadToolBypassParams();
+}
+
+let scrCycleCount = 0;
+let scrLastPhase = '';
+const scrLogEntries = [];
+
+function escapeHtml(s) {
+  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function appendScrLog(action, ok, msg, phase) {
+  const ts = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+  scrLogEntries.unshift({ ts, action, ok, msg: msg || '', phase: phase || '' });
+  if (scrLogEntries.length > 12) scrLogEntries.length = 12;
+  const box = $('scr-dbg-log');
+  if (!box) return;
+  box.innerHTML = scrLogEntries.map(e =>
+    `<div class="scr-log-line ${e.ok ? 'ok' : 'err'}">[${e.ts}] ${e.action} · ${e.ok ? 'OK' : 'ERR'}${e.phase ? ' (' + e.phase + ')' : ''} — ${escapeHtml(e.msg)}</div>`
+  ).join('');
+}
+
+function resetScrCount() {
+  scrCycleCount = 0;
+  if ($('scr-dbg-count')) $('scr-dbg-count').textContent = '0';
+}
+
+async function scrDbgCmd(action) {
+  const r = await postJson('/api/tool/control', { target: 'screwdriver', action });
+  toast(r.message || (r.ok ? 'OK' : '失败'), !r.ok);
+  const ph = (r.state && r.state.screwdriver_phase) ? r.state.screwdriver_phase : '';
+  appendScrLog(action.toUpperCase(), !!r.ok, r.message || (r.ok ? '完成' : '失败'), ph);
+  return r;
+}
+
+function scrDbgStop() {
+  const ph = scrLastPhase;
+  const isTorque = (ph === 'TORQUE_LATCHED') || (lastToolState && !!lastToolState.screwdriver_torque);
+  if (isTorque) {
+    if (!confirm('⚠ 当前处于【扭力到位锁存 (TORQUE_LATCHED)】！\n\n拉低 GPIO27 停止会触发螺丝刀自动上钉。\n请先确认机械臂已抬离孔位并处于安全位置，再点击确定执行 STOP。')) {
+      return;
+    }
+  }
+  scrDbgCmd('stop');
+}
+
+async function loadScrewdriverConfig() {
+  try {
+    const r = await (await fetch('/api/screwdriver/config')).json();
+    if (!r.ok) { toast('读取螺丝刀配置失败', true); return; }
+    const c = r.config || {};
+    if (c.backend) $('scr-cfg-backend').value = c.backend;
+    if (c.serial_port) $('scr-cfg-port').value = c.serial_port;
+    if (c.baudrate !== undefined) $('scr-cfg-baud').value = c.baudrate;
+    if (c.feed_to_rotate_delay_s !== undefined) $('scr-cfg-delay').value = c.feed_to_rotate_delay_s;
+    if (c.pulse_on_ms !== undefined) $('scr-cfg-pulse-on').value = c.pulse_on_ms;
+    if (c.pulse_gap_ms !== undefined) $('scr-cfg-pulse-gap').value = c.pulse_gap_ms;
+    if (c.command_timeout_ms !== undefined) $('scr-cfg-timeout').value = c.command_timeout_ms;
+    if (c.command_retries !== undefined) $('scr-cfg-retries').value = c.command_retries;
+    if (c.link_timeout_ms !== undefined) $('scr-cfg-link-to').value = c.link_timeout_ms;
+    if (c.heartbeat_hz !== undefined) $('scr-cfg-hb').value = c.heartbeat_hz;
+
+    const ports = r.serial_ports || [];
+    const sel = $('scr-cfg-port-select');
+    if (sel) {
+      if (ports.length === 0) {
+        sel.innerHTML = '<option value="">未检测到 USB 串口设备（可手填路径）</option>';
+      } else {
+        sel.innerHTML = '<option value="">-- 选择检测到的串口 --</option>' +
+          ports.map(p => `<option value="${escapeHtml(p.path)}">${escapeHtml(p.path)}${p.target !== p.path ? ' -> ' + escapeHtml(p.target) : ''}</option>`).join('');
+      }
+    }
+    if ($('scr-cfg-status')) {
+      $('scr-cfg-status').textContent = `已读取 YAML（检测到 ${ports.length} 个 USB 串口设备）。保存后重启 tool_manager 生效。`;
+    }
+  } catch (e) {
+    toast('读取螺丝刀配置异常: ' + e, true);
+  }
+}
+
+async function saveScrewdriverConfig() {
+  const payload = {
+    group: 'tools',
+    params: {
+      screwdriver: {
+        backend: val('scr-cfg-backend'),
+        serial_port: val('scr-cfg-port').trim(),
+        baudrate: parseInt(val('scr-cfg-baud'), 10),
+        feed_to_rotate_delay_s: parseFloat(val('scr-cfg-delay')),
+        pulse_on_ms: parseInt(val('scr-cfg-pulse-on'), 10),
+        pulse_gap_ms: parseInt(val('scr-cfg-pulse-gap'), 10),
+        command_timeout_ms: parseInt(val('scr-cfg-timeout'), 10),
+        command_retries: parseInt(val('scr-cfg-retries'), 10),
+        link_timeout_ms: parseInt(val('scr-cfg-link-to'), 10),
+        heartbeat_hz: parseFloat(val('scr-cfg-hb')),
+      },
+    },
+  };
+  const r = await postJson('/api/params/save_yaml', payload);
+  toast(r.message || (r.ok ? '已保存' : '保存失败'), !r.ok);
+  if ($('scr-cfg-status')) {
+    $('scr-cfg-status').textContent = r.message || (r.ok ? '保存成功' : '保存失败');
+    $('scr-cfg-status').style.color = r.ok ? '#86efac' : '#fca5a5';
+  }
+}
+
+async function loadToolConfigs() {
+  try {
+    const r = await (await fetch('/api/tools/config')).json();
+    if (!r.ok) return;
+    const cfg = r.config || {};
+    const suc = cfg.suction_evs01 || {};
+    if (suc.max_vacuum_pct !== undefined) {
+      $('suc-pct-r').max = String(suc.max_vacuum_pct);
+      $('suc-pct').max = String(suc.max_vacuum_pct);
+      $('suc-min-pct').max = String(suc.max_vacuum_pct);
+    }
+    if (suc.default_target_vacuum_pct !== undefined) {
+      $('suc-pct').value = suc.default_target_vacuum_pct;
+      $('suc-pct-r').value = suc.default_target_vacuum_pct;
+    }
+    if (suc.default_min_vacuum_pct !== undefined) {
+      $('suc-min-pct').value = suc.default_min_vacuum_pct;
+    }
+    if (suc.default_timeout_100ms !== undefined) {
+      $('suc-timeout-s').value = (Number(suc.default_timeout_100ms) / 10).toFixed(1);
+    }
+    const grp = cfg.gripper_90d || {};
+    if (grp.default_speed_pct !== undefined) $('grp-spd').value = grp.default_speed_pct;
+    if (grp.default_force_pct !== undefined) $('grp-frc').value = grp.default_force_pct;
+    if (grp.empty_close_margin_mm !== undefined) $('grp-empty-margin').value = Number(grp.empty_close_margin_mm).toFixed(1);
+    if ($('suc-cfg-status')) $('suc-cfg-status').textContent = '已读取 YAML 默认参数';
+    if ($('grp-cfg-status')) $('grp-cfg-status').textContent = '已读取 YAML 默认参数';
+  } catch (e) {
+    toast('读取吸盘/夹爪默认参数异常: ' + e, true);
+  }
+}
+
+async function suckCmd() {
+  const tgt = Math.round(num('suc-pct'));
+  const minPct = Math.round(num('suc-min-pct'));
+  const to100ms = Math.max(1, Math.min(255, Math.round(num('suc-timeout-s') * 10)));
+  if (minPct > tgt) {
+    toast(`最小保压(${minPct}%) 不能大于目标真空度(${tgt}%)`, true);
+    return;
+  }
+  await toolCmd({
+    target: 'suction',
+    action: 'suck',
+    value: tgt,
+    aux_value: minPct,
+    limit_value: to100ms,
+    wait_done: $('suc-wait-done').checked,
+  });
+}
+
+async function saveSuctionConfig() {
+  const tgt = parseInt(val('suc-pct'), 10);
+  const minPct = parseInt(val('suc-min-pct'), 10);
+  const to100ms = Math.round(parseFloat(val('suc-timeout-s')) * 10);
+  const r = await postJson('/api/params/save_yaml', {
+    group: 'tools',
+    params: {
+      suction_evs01: {
+        default_target_vacuum_pct: tgt,
+        default_min_vacuum_pct: minPct,
+        default_timeout_100ms: to100ms,
+      },
+    },
+  });
+  toast(r.message || (r.ok ? '已保存' : '保存失败'), !r.ok);
+  if ($('suc-cfg-status')) {
+    $('suc-cfg-status').textContent = r.message || (r.ok ? '已保存' : '保存失败');
+    $('suc-cfg-status').style.color = r.ok ? '#86efac' : '#fca5a5';
+  }
+}
+
+async function saveGripperConfig() {
+  const r = await postJson('/api/params/save_yaml', {
+    group: 'tools',
+    params: {
+      gripper_90d: {
+        default_speed_pct: parseInt(val('grp-spd'), 10),
+        default_force_pct: parseInt(val('grp-frc'), 10),
+        empty_close_margin_mm: parseFloat(val('grp-empty-margin')),
+      },
+    },
+  });
+  toast(r.message || (r.ok ? '已保存' : '保存失败'), !r.ok);
+  if ($('grp-cfg-status')) {
+    $('grp-cfg-status').textContent = r.message || (r.ok ? '已保存' : '保存失败');
+    $('grp-cfg-status').style.color = r.ok ? '#86efac' : '#fca5a5';
+  }
+}
+
+let lastToolState = {};
+
 async function toolCmd(payload) {
   const r = await postJson('/api/tool/control', payload);
   toast(r.message || (r.ok ? 'OK' : '失败'), !r.ok);
@@ -1995,7 +2614,7 @@ async function onProcToggle(name, turnOn) {
     }
     let opts = {};
     if (name === 'rm_driver') opts = { udp_cycle_ms: parseInt(val('drv-cycle'), 10) };
-    else if (name === 'data_recorder') opts = { enable_driver: checked('dr-drv'), enable_aggregator: checked('dr-agg'), recorder_mode: val('dr-mode'), enable_depth: checked('rec-depth') };
+    else if (name === 'data_recorder') opts = { enable_driver: false, enable_aggregator: checked('dr-agg'), recorder_mode: val('dr-mode'), enable_depth: checked('rec-depth') };
     else if (name === 'cameras') opts = { enable_depth: checked('rec-depth') };
     setSwitchBusy(swId, true);
     try {
@@ -2120,19 +2739,21 @@ async function teachSetMode(mode, skipConfirm = false) {
   if (r.teach) renderTeachState(r.teach);
 }
 async function teachAddCheckpoint() {
+  const captureLive = $('teach-auto-capture-tool') ? $('teach-auto-capture-tool').checked : true;
   const r = await postJson('/api/teach/control', {
     action: 'add_checkpoint',
     motion_type: val('teach-motion'),
-    tool_action: val('teach-note') || 'none',
+    capture_live_tool: captureLive,
   });
   toast(r.message || '', !r.ok);
   if (r.teach) renderTeachState(r.teach);
 }
 async function teachSetEndpoint() {
+  const captureLive = $('teach-auto-capture-tool') ? $('teach-auto-capture-tool').checked : true;
   const r = await postJson('/api/teach/control', {
     action: 'set_endpoint',
     motion_type: val('teach-motion'),
-    tool_action: val('teach-note') || 'none',
+    capture_live_tool: captureLive,
   });
   toast(r.message || '', !r.ok);
   if (r.teach) renderTeachState(r.teach);
@@ -2254,22 +2875,7 @@ async function openTrajectoryFile(dir) {
   }
 
   const wps = Array.isArray(r.waypoints) ? r.waypoints : [];
-  $('fd-wp-tbody').innerHTML = wps.length
-    ? wps.map((wp, idx) => {
-        const isEnd = wp.role === 'end' || (idx === wps.length - 1 && wps.length > 1);
-        const xyz = Array.isArray(wp.tcp_mm) ? wp.tcp_mm.map(v => fmt(v, 0)).join(',') : '--';
-        const nameCol = isEnd
-          ? `<span style="color:#f87171;font-weight:700;">◎ ${wp.name}</span>`
-          : `<span style="color:#38bdf8;font-weight:600;">${wp.name}</span>`;
-        const mTxt = wp.motion_type === 'linear_scurve' ? '直线' : '关节';
-        return `<tr${isEnd ? ' style="background:rgba(239,68,68,0.10);"' : ''}>
-          <td>${nameCol}</td>
-          <td style="font-family:var(--mono);">${xyz}</td>
-          <td>${mTxt}</td>
-          <td><button class="sm" onclick="previewFileWaypoint(${idx})">虚影</button></td>
-        </tr>`;
-      }).join('')
-    : '<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:8px;">无标定点数据</td></tr>';
+  renderFileWpTable(wps);
 
   vizState.filePreview = {
     name: r.name,
@@ -2370,6 +2976,380 @@ function onTeachLoopSpeed() {
   const v = parseInt(val('teach-loop-spd'), 10);
   vizState.teachLoopSpeed = (Number.isFinite(v) && v >= 1) ? v : 2;
 }
+const CP_TOOL_LABELS = {
+  any: '不限',
+  empty_quicklink: '空载',
+  suction_evs01: '吸盘',
+  gripper_90d: '夹爪',
+  screwdriver: '螺丝刀',
+};
+const CP_ACTION_OPTIONS = {
+  any: [['none', 'none (路过)'], ['wait', 'wait (等待)'], ['mount_auto', 'mount_auto (锁紧+识别)'], ['unmount', 'unmount (断电+解锁)']],
+  empty_quicklink: [['none', 'none (路过)'], ['wait', 'wait (等待)'], ['mount_auto', 'mount_auto (锁紧+识别)'], ['unmount', 'unmount (断电+解锁)']],
+  suction_evs01: [['none', 'none (路过)'], ['suck', 'suck (吸取)'], ['release', 'release (吹气释放)'], ['stop', 'stop (停泵保压)'], ['wait', 'wait (等待)']],
+  gripper_90d: [['none', 'none (路过)'], ['grasp', 'grasp (力控夹取)'], ['open', 'open (全开)'], ['move', 'move (定开度)'], ['close', 'close (闭合)'], ['wait', 'wait (等待)']],
+  screwdriver: [['none', 'none (路过)'], ['next', 'next (上钉+转动)'], ['feed', 'feed (仅上钉)'], ['rotate', 'rotate (仅转动)'], ['wait_torque', 'wait_torque (等扭力)'], ['stop', 'stop (停机)'], ['wait', 'wait (等待)']],
+};
+const CP_ACTION_SHORT = {
+  none: '路过', wait: '等待', suck: '吸取', release: '吹放', stop: '停',
+  grasp: '力控夹', open: '全开', move: '定位', close: '闭合',
+  next: '上钉转', feed: '上钉', rotate: '转', wait_torque: '等扭力',
+  mount_auto: '挂载识别', unmount: '卸载',
+};
+
+function cpToolColor(wp, isEnd) {
+  if (isEnd) return '#ef4444';
+  const task = (wp && wp.task) || 'none';
+  const act = (wp && wp.tool_action) || 'none';
+  if (task === 'pick' || act === 'suck' || act === 'grasp') return '#4ade80';
+  if (task === 'place' || act === 'release' || act === 'open') return '#fbbf24';
+  if (task === 'screw' || act === 'next' || act === 'feed' || act === 'rotate' || act === 'wait_torque') return '#c084fc';
+  if (task === 'change_tool' || act === 'mount_auto' || act === 'unmount') return '#f472b6';
+  return '#38bdf8';
+}
+
+function cpShortTag(wp) {
+  if (!wp) return '';
+  const act = wp.tool_action || 'none';
+  const p = wp.tool_params || {};
+  if (act === 'none') {
+    return (wp.tool && wp.tool !== 'any' && wp.tool !== 'empty_quicklink') ? ` [${CP_TOOL_LABELS[wp.tool] || wp.tool}]` : '';
+  }
+  let s = CP_ACTION_SHORT[act] || act;
+  if (act === 'suck' && p.target_vacuum_pct) s += `${p.target_vacuum_pct}%`;
+  else if (act === 'grasp' && p.force_pct) s += `${p.force_pct}%`;
+  else if (act === 'move' && p.position_mm !== undefined) s += `${p.position_mm}mm`;
+  else if (act === 'wait' && p.wait_s !== undefined) s += `${p.wait_s}s`;
+  return ` [${s}]`;
+}
+
+function cpStatusBadgesHtml(wp) {
+  const tool = (wp && wp.tool) || 'any';
+  const act = (wp && wp.tool_action) || 'none';
+  const p = (wp && wp.tool_params) || {};
+  const hold = (wp && wp.hold_monitor) || 'none';
+  let pillCls = '';
+  if (act === 'suck' || act === 'grasp' || wp.task === 'pick') pillCls = ' cp-pill-pick';
+  else if (act === 'release' || act === 'open' || wp.task === 'place') pillCls = ' cp-pill-place';
+  else if (['next', 'feed', 'rotate', 'wait_torque'].includes(act) || wp.task === 'screw') pillCls = ' cp-pill-screw';
+  else if (['mount_auto', 'unmount'].includes(act) || wp.task === 'change_tool') pillCls = ' cp-pill-ql';
+
+  let mainTxt = `${CP_TOOL_LABELS[tool] || tool}·${CP_ACTION_SHORT[act] || act}`;
+  if (act === 'suck' && p.target_vacuum_pct) mainTxt += ` ${p.target_vacuum_pct}%`;
+  else if (act === 'grasp' && p.force_pct) mainTxt += ` ${p.force_pct}%`;
+  else if (act === 'move' && p.position_mm !== undefined) mainTxt += ` ${p.position_mm}mm`;
+  else if (act === 'wait' && p.wait_s !== undefined) mainTxt += ` ${p.wait_s}s`;
+  if (hold !== 'none') mainTxt += '·监护';
+
+  const parts = [`<span class="cp-pill${pillCls}">${mainTxt}</span>`];
+  const liveId = (lastToolState && lastToolState.active_tool_id) || 'unknown';
+  const liveValid = !!(lastToolState && lastToolState.state_valid);
+  if (tool && tool !== 'any' && liveValid) {
+    if (liveId === tool) {
+      parts.push('<span class="cp-pill cp-pill-ok">✓匹配</span>');
+    } else {
+      parts.push(`<span class="cp-pill cp-pill-warn" title="当前真实工具: ${liveId}">⚠${CP_TOOL_LABELS[liveId] || liveId}</span>`);
+    }
+  }
+  return parts.join(' ');
+}
+
+function formatLiveToolBrief(ts) {
+  if (!ts || !ts.state_valid) return '未连接 (请检查 tool_manager)';
+  const id = ts.active_tool_id || 'unknown';
+  const lbl = CP_TOOL_LABELS[id] || id;
+  const pwr = ts.quicklink_power_on ? '24V' : '断电';
+  if (id === 'suction_evs01') {
+    const vac = ts.suction_vacuum_kpa === null || ts.suction_vacuum_kpa === undefined ? '--' : fmt(ts.suction_vacuum_kpa, 1);
+    return `${lbl}(${pwr}) · ${vac}kPa · ${ts.suction_attached ? '已吸附' : '空'}`;
+  }
+  if (id === 'gripper_90d') {
+    const pos = ts.gripper_position === null || ts.gripper_position === undefined ? '--' : fmt(ts.gripper_position, 1);
+    return `${lbl}(${pwr}) · ${pos}mm · ${ts.gripper_grasped ? '已夹紧' : '自由'}`;
+  }
+  if (id === 'screwdriver') {
+    return `${lbl}(${pwr}) · ${ts.screwdriver_phase || 'OFF'}${ts.screwdriver_torque ? '·扭力到位' : ''}`;
+  }
+  return `${lbl}(${ts.quicklink_locked ? '已锁' : '未锁'}·${pwr})`;
+}
+
+function renderLiveToolStrip() {
+  const ts = lastToolState || {};
+  const valid = !!ts.state_valid;
+  const brief = formatLiveToolBrief(ts);
+  if ($('teach-live-tool-txt')) $('teach-live-tool-txt').textContent = `当前工具: ${brief}`;
+  if ($('teach-live-tool-bar')) {
+    setLitState($('teach-live-tool-bar'), valid ? 'is-lit' : 'is-off');
+    setLed($('led-teach-live-tool'), valid ? 'lit-ok' : '');
+  }
+  if ($('cpe-live-hint')) $('cpe-live-hint').textContent = `当前真实工具: ${brief}`;
+}
+
+function renderFileWpTable(wps) {
+  const tbody = $('fd-wp-tbody');
+  if (!tbody) return;
+  tbody.innerHTML = wps.length
+    ? wps.map((wp, idx) => {
+        const isEnd = wp.role === 'end' || (idx === wps.length - 1 && wps.length > 1);
+        const xyz = Array.isArray(wp.tcp_mm) ? wp.tcp_mm.map(v => fmt(v, 0)).join(',') : '--';
+        const nameCol = isEnd
+          ? `<span style="color:#f87171;font-weight:700;">◎ ${wp.name}</span>`
+          : `<span style="color:#38bdf8;font-weight:600;">${wp.name}</span>`;
+        return `<tr${isEnd ? ' style="background:rgba(239,68,68,0.10);"' : ''}>
+          <td>${nameCol}</td>
+          <td style="font-family:var(--mono);">${xyz}</td>
+          <td>${cpStatusBadgesHtml(wp)}</td>
+          <td style="white-space:nowrap;">
+            <button class="primary sm" onclick="openCpToolEditor('file', 'wp', ${idx})">配置</button>
+            <button class="sm" onclick="previewFileWaypoint(${idx})">虚影</button>
+          </td>
+        </tr>`;
+      }).join('')
+    : '<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:8px;">无标定点数据</td></tr>';
+}
+
+let cpEditCtx = null; // { source: 'teach'|'file', kind: 'cp'|'end'|'wp', index: number, dir?: string }
+
+function populateCpeActions(tool, selectedAction) {
+  const opts = CP_ACTION_OPTIONS[tool] || CP_ACTION_OPTIONS.any;
+  const sel = $('cpe-action');
+  if (!sel) return;
+  sel.innerHTML = opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+  sel.value = opts.some(([v]) => v === selectedAction) ? selectedAction : opts[0][0];
+}
+
+function renderCpeParamsBox(tool, action, params) {
+  const box = $('cpe-params-box');
+  if (!box) return;
+  const p = params || {};
+  if (action === 'suck') {
+    const tgt = p.target_vacuum_pct ?? num('suc-pct') ?? 60;
+    const minV = p.min_vacuum_pct ?? num('suc-min-pct') ?? 30;
+    const toS = p.timeout_s ?? num('suc-timeout-s') ?? 3.0;
+    const wd = p.wait_done !== undefined ? !!p.wait_done : true;
+    box.innerHTML = `<div class="row" style="flex-wrap:wrap;gap:6px;">
+      <span>目标%</span><input id="cpe-p-tgt" type="number" min="1" max="70" value="${tgt}" style="width:48px">
+      <span>保压%</span><input id="cpe-p-min" type="number" min="0" max="70" value="${minV}" style="width:48px">
+      <span>超时s</span><input id="cpe-p-to" type="number" min="0.1" max="25.5" step="0.5" value="${toS}" style="width:52px">
+      <label style="display:inline-flex;align-items:center;gap:3px;"><input id="cpe-p-suc-wd" type="checkbox" ${wd ? 'checked' : ''}>等待吸附</label>
+    </div>`;
+  } else if (action === 'grasp' || action === 'close' || action === 'open' || action === 'move') {
+    const spd = p.speed_pct ?? num('grp-spd') ?? 40;
+    const frc = p.force_pct ?? num('grp-frc') ?? 40;
+    const pos = p.position_mm ?? num('grp-pos') ?? 45;
+    const wd = p.wait_done !== undefined ? !!p.wait_done : true;
+    const posHtml = action === 'move' ? `<span>开度mm</span><input id="cpe-p-pos" type="number" min="0" max="90" value="${pos}" style="width:52px">` : '';
+    box.innerHTML = `<div class="row" style="flex-wrap:wrap;gap:6px;">
+      ${posHtml}
+      <span>速度%</span><input id="cpe-p-spd" type="number" min="1" max="100" value="${spd}" style="width:48px">
+      <span>力矩%</span><input id="cpe-p-frc" type="number" min="1" max="100" value="${frc}" style="width:48px">
+      <label style="display:inline-flex;align-items:center;gap:3px;"><input id="cpe-p-grp-wd" type="checkbox" ${wd ? 'checked' : ''}>等待到位</label>
+    </div>`;
+  } else if (action === 'wait') {
+    const ws = p.wait_s ?? 1.0;
+    box.innerHTML = `<div class="row" style="gap:6px;"><span>等待时间(s)</span><input id="cpe-p-wait" type="number" min="0" max="60" step="0.1" value="${ws}" style="width:60px"></div>`;
+  } else {
+    box.innerHTML = '<span class="sub">该动作无额外参数</span>';
+  }
+}
+
+function collectCpeParams() {
+  const act = val('cpe-action');
+  if (act === 'suck') {
+    return {
+      target_vacuum_pct: parseInt(val('cpe-p-tgt'), 10) || 60,
+      min_vacuum_pct: parseInt(val('cpe-p-min'), 10) || 30,
+      timeout_s: parseFloat(val('cpe-p-to')) || 3.0,
+      wait_done: !!($('cpe-p-suc-wd') && $('cpe-p-suc-wd').checked),
+    };
+  }
+  if (act === 'grasp' || act === 'close' || act === 'open' || act === 'move') {
+    const out = {
+      speed_pct: parseInt(val('cpe-p-spd'), 10) || 40,
+      force_pct: parseInt(val('cpe-p-frc'), 10) || 40,
+      wait_done: !!($('cpe-p-grp-wd') && $('cpe-p-grp-wd').checked),
+    };
+    if (act === 'move') out.position_mm = parseFloat(val('cpe-p-pos')) || 0;
+    return out;
+  }
+  if (act === 'wait') {
+    return { wait_s: parseFloat(val('cpe-p-wait')) || 0 };
+  }
+  return {};
+}
+
+function onCpeToolChange() {
+  const tool = val('cpe-tool');
+  populateCpeActions(tool, 'none');
+  onCpeActionChange();
+}
+
+function onCpeActionChange() {
+  const tool = val('cpe-tool');
+  const act = val('cpe-action');
+  renderCpeParamsBox(tool, act, {});
+  if (act !== 'none' && $('cpe-stop-at')) $('cpe-stop-at').checked = true;
+}
+
+function openCpToolEditor(source, kind, index) {
+  let wp = null;
+  let title = '';
+  if (source === 'teach' && lastTeachState) {
+    wp = kind === 'end' ? lastTeachState.endpoint : (lastTeachState.checkpoints || [])[index];
+    title = `配置: ${(wp && wp.name) || (kind === 'end' ? '终点' : 'CP' + (index + 1))} · 人手标定`;
+  } else if (source === 'file' && vizState.filePreview) {
+    wp = (vizState.filePreview.waypoints || [])[index];
+    title = `配置: ${(wp && wp.name) || 'WP' + (index + 1)} · 轨迹文件 ${vizState.filePreview.name}`;
+  }
+  if (!wp) return;
+  cpEditCtx = { source, kind, index, dir: openedFileDir };
+  $('cpe-title').textContent = title;
+  $('cpe-name').value = wp.name || '';
+  $('cpe-motion').value = wp.motion_type || 'joint_scurve';
+  $('cpe-task').value = wp.task || 'none';
+  const tool = wp.tool || 'any';
+  $('cpe-tool').value = tool;
+  populateCpeActions(tool, wp.tool_action || 'none');
+  renderCpeParamsBox(tool, $('cpe-action').value, wp.tool_params || {});
+  $('cpe-hold').value = wp.hold_monitor || 'none';
+  $('cpe-on-fail').value = wp.on_fail || 'return_start_abort';
+  $('cpe-dwell').value = wp.dwell_s !== undefined ? wp.dwell_s : 0;
+  $('cpe-stop-at').checked = wp.role === 'end' ? true : !!wp.stop_at_point;
+  renderLiveToolStrip();
+  $('cp-tool-editor').style.display = 'block';
+  $('cp-tool-editor').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function closeCpToolEditor() {
+  cpEditCtx = null;
+  if ($('cp-tool-editor')) $('cp-tool-editor').style.display = 'none';
+}
+
+async function captureLiveIntoEditor() {
+  const r = await postJson('/api/teach/control', { action: 'sync_live_tool_state' });
+  if (!r.ok || !r.live_tool) {
+    toast(r.message || '捕获当前工具状态失败', true);
+    return;
+  }
+  const lt = r.live_tool;
+  $('cpe-task').value = lt.task || 'none';
+  $('cpe-tool').value = lt.tool || 'any';
+  populateCpeActions(lt.tool || 'any', lt.tool_action || 'none');
+  renderCpeParamsBox(lt.tool || 'any', $('cpe-action').value, lt.tool_params || {});
+  $('cpe-hold').value = lt.hold_monitor || 'none';
+  if ($('cpe-action').value !== 'none') $('cpe-stop-at').checked = true;
+  toast(r.message || '已从真实工具捕获状态');
+}
+
+function fillEditorToolDefaults() {
+  const tool = val('cpe-tool');
+  const act = val('cpe-action');
+  if (act === 'suck') {
+    renderCpeParamsBox(tool, act, {
+      target_vacuum_pct: Math.round(num('suc-pct')) || 60,
+      min_vacuum_pct: Math.round(num('suc-min-pct')) || 30,
+      timeout_s: num('suc-timeout-s') || 3.0,
+      wait_done: $('suc-wait-done') ? $('suc-wait-done').checked : true,
+    });
+  } else if (['grasp', 'open', 'move', 'close'].includes(act)) {
+    renderCpeParamsBox(tool, act, {
+      speed_pct: Math.round(num('grp-spd')) || 40,
+      force_pct: Math.round(num('grp-frc')) || 40,
+      position_mm: num('grp-pos') || 45,
+      wait_done: $('grp-wait-done') ? $('grp-wait-done').checked : true,
+    });
+  }
+  toast('已填入工具页当前默认值');
+}
+
+async function testRunEditorTool() {
+  const tool = val('cpe-tool');
+  const act = val('cpe-action');
+  const p = collectCpeParams();
+  if (['none', 'wait', 'wait_torque'].includes(act)) {
+    toast(`动作「${act}」无直接硬件指令，已跳过`);
+    return;
+  }
+  const liveId = (lastToolState && lastToolState.active_tool_id) || 'unknown';
+  if (tool !== 'any' && act !== 'mount_auto' && act !== 'unmount' && liveId !== tool) {
+    toast(`工具不匹配！该点要求 ${tool}，但当前挂载 ${liveId}`, true);
+    return;
+  }
+  if (act === 'unmount') {
+    if (!confirm('确认试执行【安全卸载】（断电+解锁）？')) return;
+    await toolCmd({ target: 'quicklink', action: 'unmount' });
+    return;
+  }
+  if (act === 'mount_auto') {
+    await toolCmd({ target: 'quicklink', action: 'mount', tool_profile: 'auto' });
+    return;
+  }
+  if (tool === 'suction_evs01') {
+    if (act === 'suck') {
+      await toolCmd({ target: 'suction', action: 'suck', value: p.target_vacuum_pct, aux_value: p.min_vacuum_pct, limit_value: Math.round(p.timeout_s * 10), wait_done: p.wait_done });
+    } else {
+      await toolCmd({ target: 'suction', action: act });
+    }
+    return;
+  }
+  if (tool === 'gripper_90d') {
+    if (act === 'grasp') {
+      await toolCmd({ target: 'gripper', action: 'grasp', value: p.force_pct, aux_value: p.speed_pct, limit_value: p.force_pct, wait_done: p.wait_done });
+    } else if (act === 'move') {
+      await toolCmd({ target: 'gripper', action: 'move', value: p.position_mm, aux_value: p.speed_pct, limit_value: p.force_pct, wait_done: p.wait_done });
+    } else {
+      await toolCmd({ target: 'gripper', action: act, aux_value: p.speed_pct, limit_value: p.force_pct, wait_done: p.wait_done });
+    }
+    return;
+  }
+  if (tool === 'screwdriver') {
+    if (!confirm(`确认试执行螺丝刀动作「${act}」？请确保已位于安全台架位置。`)) return;
+    await toolCmd({ target: 'screwdriver', action: act });
+    return;
+  }
+  toast('请先选择具体工具种类后再试执行', true);
+}
+
+async function saveCpToolEditor() {
+  if (!cpEditCtx) return;
+  const updates = {
+    name: val('cpe-name').trim() || undefined,
+    motion_type: val('cpe-motion'),
+    task: val('cpe-task'),
+    tool: val('cpe-tool'),
+    tool_action: val('cpe-action'),
+    tool_params: collectCpeParams(),
+    hold_monitor: val('cpe-hold'),
+    on_fail: val('cpe-on-fail'),
+    dwell_s: parseFloat(val('cpe-dwell')) || 0.0,
+    stop_at_point: $('cpe-stop-at').checked,
+  };
+  if (cpEditCtx.source === 'teach') {
+    const r = await postJson('/api/teach/control', {
+      action: 'update_checkpoint',
+      kind: cpEditCtx.kind,
+      index: cpEditCtx.index,
+      ...updates,
+    });
+    toast(r.message || '', !r.ok);
+    if (r.teach) renderTeachState(r.teach);
+    if (r.ok) render3dArm();
+  } else if (cpEditCtx.source === 'file') {
+    const r = await postJson('/api/trajectory/update_waypoint', {
+      dir: cpEditCtx.dir,
+      index: cpEditCtx.index,
+      updates,
+    });
+    toast(r.message || '', !r.ok);
+    if (r.ok && r.waypoint && vizState.filePreview && Array.isArray(vizState.filePreview.waypoints)) {
+      const old = vizState.filePreview.waypoints[cpEditCtx.index] || {};
+      vizState.filePreview.waypoints[cpEditCtx.index] = { ...old, ...r.waypoint };
+      renderFileWpTable(vizState.filePreview.waypoints);
+      render3dArm();
+    }
+  }
+}
+
 function renderTeachState(t) {
   if (!t) return;
   lastTeachState = t;
@@ -2441,12 +3421,13 @@ function renderTeachState(t) {
   cps.forEach((cp, idx) => {
     const xyz = (cp.tcp_mm || []).map(v => fmt(v, 0)).join(',');
     rows.push(`<tr>
-      <td><span style="color:#38bdf8;font-weight:600;">${cp.name || ('CP' + (idx + 1))}</span></td>
+      <td><span style="color:${cpToolColor(cp, false)};font-weight:600;">${cp.name || ('CP' + (idx + 1))}</span></td>
       <td style="font-family:var(--mono);">${xyz}</td>
-      <td>${cp.motion_type === 'linear_scurve' ? '直线' : '关节'}</td>
+      <td>${cpStatusBadgesHtml(cp)}</td>
       <td style="white-space:nowrap;">
+        <button class="primary sm" onclick="openCpToolEditor('teach', 'cp', ${idx})">配置</button>
         <button class="sm" onclick="teachPreviewWaypoint('cp', ${idx})">虚影</button>
-        <button class="danger sm" onclick="teachDeleteCheckpoint(${idx})">删除</button>
+        <button class="danger sm" onclick="teachDeleteCheckpoint(${idx})">删</button>
       </td>
     </tr>`);
   });
@@ -2455,10 +3436,11 @@ function renderTeachState(t) {
     rows.push(`<tr style="background:rgba(239,68,68,0.10);">
       <td><span style="color:#f87171;font-weight:700;">◎ ${ep.name || '终点'}</span></td>
       <td style="font-family:var(--mono);">${xyz}</td>
-      <td>${ep.motion_type === 'linear_scurve' ? '直线' : '关节'}</td>
+      <td>${cpStatusBadgesHtml(ep)}</td>
       <td style="white-space:nowrap;">
+        <button class="primary sm" onclick="openCpToolEditor('teach', 'end', 0)">配置</button>
         <button class="sm" onclick="teachPreviewWaypoint('end', 0)">虚影</button>
-        <button class="danger sm" onclick="teachDeleteEndpoint()">删除</button>
+        <button class="danger sm" onclick="teachDeleteEndpoint()">删</button>
       </td>
     </tr>`);
   }
@@ -2527,10 +3509,96 @@ function renderState(s) {
   setLed($('led-card-replay'), on.orchestrator ? 'lit-warn' : '');
   $('ql-status').textContent = `锁紧: ${ts.quicklink_locked ? '已锁' : '未锁'} · 供电: ${ts.quicklink_power_on ? '24V ON' : 'OFF'} · ${ts.state_valid ? '在线' : '离线'}`;
   $('suc-val').textContent = ts.suction_vacuum_kpa === null ? '-- kPa' : `${fmt(ts.suction_vacuum_kpa, 1)} kPa (${ts.suction_attached ? '已吸附' : '空'})`;
-  $('grp-val').textContent = ts.gripper_position === null ? '-- mm' : `${fmt(ts.gripper_position, 1)} mm (${ts.gripper_grasped ? '夹紧' : '自由'})`;
+  const grpEmpty = ts.gripper_position !== null && ts.gripper_position >= 88.0 && !ts.gripper_grasped;
+  $('grp-val').textContent = ts.gripper_position === null ? '-- mm' : `${fmt(ts.gripper_position, 1)} mm (${ts.gripper_grasped ? 'GRASPED 夹紧' : (grpEmpty ? 'EMPTY_GRASP 夹空' : '自由/张开')})`;
+  lastToolState = ts;
+  renderLiveToolStrip();
+  if (vizState.filePreview && Array.isArray(vizState.filePreview.waypoints)) {
+    renderFileWpTable(vizState.filePreview.waypoints);
+  }
   const scrPhase = ts.screwdriver_phase || (ts.screwdriver_running ? 'RUNNING' : 'OFFLINE');
   $('scr-val').textContent = `${scrPhase}${scrTorque ? ' · 扭力到位' : ''}${scrLink ? '' : ' · 链路离线'}`;
   $('scr-val').style.color = ts.screwdriver_running ? '#4ade80' : (scrTorque ? '#fbbf24' : '#4f5f72');
+
+  // Screwdriver dedicated debug tab rendering
+  if (scrLastPhase === 'RUNNING' && scrPhase === 'TORQUE_LATCHED') {
+    scrCycleCount += 1;
+    if ($('scr-dbg-count')) $('scr-dbg-count').textContent = String(scrCycleCount);
+  }
+  scrLastPhase = scrPhase;
+
+  if ($('scr-dbg-link')) {
+    $('scr-dbg-link').textContent = scrLink ? '在线' : '离线';
+    setLitState($('scr-dbg-link-box'), scrLink ? 'is-lit' : 'is-off');
+    setLed($('led-scr-dbg-link'), scrLink ? 'lit-ok' : '');
+
+    $('scr-dbg-phase').textContent = scrPhase;
+    const phFault = scrPhase === 'FAULT';
+    const phLit = phFault ? 'is-lit-danger' : (scrPhase === 'RUNNING' ? 'is-lit' : (scrTorque || scrPhase === 'WAIT_ROTATE' ? 'is-lit-warn' : (scrPhase === 'WAIT_NEXT' && scrLink ? 'is-lit-blue' : 'is-off')));
+    const phLed = phFault ? 'lit-danger' : (scrPhase === 'RUNNING' ? 'lit-ok' : (scrTorque || scrPhase === 'WAIT_ROTATE' ? 'lit-warn' : (scrPhase === 'WAIT_NEXT' && scrLink ? 'lit-blue' : '')));
+    setLitState($('scr-dbg-phase-box'), phLit);
+    setLed($('led-scr-dbg-phase'), phLed);
+
+    $('scr-dbg-running').textContent = ts.screwdriver_running ? '转动中 (1)' : '停转 (0)';
+    setLitState($('scr-dbg-run-box'), ts.screwdriver_running ? 'is-lit' : 'is-off');
+    setLed($('led-scr-dbg-run'), ts.screwdriver_running ? 'lit-ok' : '');
+
+    $('scr-dbg-torque').textContent = scrTorque ? '已到位 · 可上移' : '未到位';
+    setLitState($('scr-dbg-tq-box'), scrTorque ? 'is-lit-warn' : 'is-off');
+    setLed($('led-scr-dbg-tq'), scrTorque ? 'lit-warn' : '');
+
+    ['WAIT_NEXT', 'WAIT_ROTATE', 'RUNNING', 'TORQUE_LATCHED'].forEach(p => {
+      const el = $('scr-step-' + p);
+      if (!el) return;
+      el.classList.remove('is-active', 'is-active-warn');
+      if (scrPhase === p) {
+        el.classList.add(p === 'TORQUE_LATCHED' || p === 'WAIT_ROTATE' ? 'is-active-warn' : 'is-active');
+      }
+    });
+
+    if ($('scr-dbg-fault')) $('scr-dbg-fault').style.display = phFault ? 'block' : 'none';
+
+    const mountedScr = !!(ts.state_valid && ts.active_tool_id === 'screwdriver' && ts.quicklink_locked && ts.quicklink_power_on);
+    const benchOn = !!(toolBypassState.screwdriver_bench_mode || toolBypassState.bench_bypass_interlocks);
+    if ($('scr-dbg-mount-warn')) $('scr-dbg-mount-warn').style.display = (mountedScr || benchOn) ? 'none' : 'block';
+    if ($('scr-dbg-bench-active')) $('scr-dbg-bench-active').style.display = benchOn ? 'block' : 'none';
+
+    const hintEl = $('scr-dbg-hint');
+    if (hintEl) {
+      hintEl.className = 'scr-banner';
+      if (!on.tool_manager) {
+        hintEl.textContent = 'tool_manager 未运行：请在面板 ① 开启「工具与快换管理」，再进行螺丝刀调试。';
+      } else if (!mountedScr) {
+        hintEl.textContent = `当前工具为 ${ts.active_tool_id || '--'}，请先通过快换安全挂载 screwdriver。`;
+      } else if (!scrLink) {
+        hintEl.className = 'scr-banner warn';
+        hintEl.textContent = 'ESP32 串口链路离线：请检查 USB 线连接与下方 serial_port 配置（当前若为 mock 模式仅模拟旧继电器）。';
+      } else if (scrPhase === 'WAIT_NEXT') {
+        hintEl.className = 'scr-banner ok';
+        hintEl.textContent = '就绪（首颗）：点击【上钉 + 转动】触发双脉冲(35ms/100ms) → 延时 → ROTATE，或先点【仅上钉】做台架测量。';
+      } else if (scrPhase === 'WAIT_ROTATE') {
+        hintEl.className = 'scr-banner warn';
+        hintEl.textContent = '已完成上钉等待转动：点击【仅转动 (ROTATE)】拉高 GPIO27 开始转动。';
+      } else if (scrPhase === 'RUNNING') {
+        hintEl.className = 'scr-banner ok';
+        hintEl.textContent = '螺丝刀持续转动中（GPIO27=1）：机械臂下压打螺丝；扭力未到位时 STOP 只停转不送钉。';
+      } else if (scrPhase === 'TORQUE_LATCHED') {
+        hintEl.className = 'scr-banner warn';
+        hintEl.textContent = '扭力已到位并锁存（GPIO2=1）：机械臂可上移并移到下一孔上方，再点【上钉 + 转动】拉低送钉。';
+      } else {
+        hintEl.textContent = `当前阶段: ${scrPhase}`;
+      }
+    }
+
+    if ($('btn-scr-next')) {
+      $('btn-scr-next').textContent = scrPhase === 'TORQUE_LATCHED'
+        ? '换孔上钉 + 转动 (拉低送钉 → ROTATE)'
+        : (scrPhase === 'WAIT_NEXT' ? '首颗上钉 + 转动 (双脉冲 → ROTATE)' : '上钉 + 转动 (NEXT → 延时 → ROTATE)');
+    }
+    if ($('btn-scr-rotate')) {
+      $('btn-scr-rotate').classList.toggle('btn-state-lit', scrPhase === 'WAIT_ROTATE');
+    }
+  }
 
   const procs = s.processes || {};
   lastProcesses = procs;
@@ -3621,15 +4689,16 @@ function render3dArm() {
       if (!Array.isArray(wp.q) || wp.q.length !== 6) continue;
       const p3 = fkRm65(wp.q, tcpOff).tcpPos;
       const isEnd = wp.role === 'end' || (i === fwps.length - 1 && fwps.length > 1);
-      const label = isEnd ? `◎ ${wp.name || '终点'}` : (wp.name || `CP${i + 1}`);
+      const col = cpToolColor(wp, isEnd);
+      const label = (isEnd ? `◎ ${wp.name || '终点'}` : (wp.name || `CP${i + 1}`)) + cpShortTag(wp);
       drawLine(p3, [p3[0], p3[1], 0], isEnd ? 'rgba(239,68,68,0.40)' : 'rgba(56,189,248,0.34)', 1.1, [3, 3]);
-      drawDot([p3[0], p3[1], 0], 2.8, isEnd ? 'rgba(239,68,68,0.45)' : 'rgba(56,189,248,0.45)');
+      drawDot([p3[0], p3[1], 0], 2.8, col);
       if (isEnd) drawDot(p3, 11.0, 'rgba(239,68,68,0.28)', 'rgba(248,113,113,0.8)', 1.2);
-      drawDot(p3, isEnd ? 6.5 : 5.2, isEnd ? '#ef4444' : '#38bdf8', '#ffffff', 1.6);
+      drawDot(p3, isEnd ? 6.5 : 5.2, col, '#ffffff', 1.6);
       const sp = proj(p3);
       if (sp) {
         ctx.font = isEnd ? 'bold 11.5px sans-serif' : 'bold 10.5px sans-serif';
-        ctx.fillStyle = isEnd ? '#fca5a5' : '#bae6fd';
+        ctx.fillStyle = isEnd ? '#fca5a5' : '#e2e8f0';
         ctx.fillText(label, sp[0] + 9, sp[1] - 6);
       }
     }
@@ -3643,7 +4712,7 @@ function render3dArm() {
       } else if (Array.isArray(cps[i].tcp_mm) && cps[i].tcp_mm.length === 3) {
         p3 = [cps[i].tcp_mm[0] / 1000.0, cps[i].tcp_mm[1] / 1000.0, cps[i].tcp_mm[2] / 1000.0];
       }
-      if (p3) tcps.push({ p3, label: cps[i].name || `CP${i + 1}`, isEnd: false });
+      if (p3) tcps.push({ p3, label: (cps[i].name || `CP${i + 1}`) + cpShortTag(cps[i]), isEnd: false, col: cpToolColor(cps[i], false) });
     }
     const ep = vizState.teach.endpoint;
     if (ep) {
@@ -3653,20 +4722,20 @@ function render3dArm() {
       } else if (Array.isArray(ep.tcp_mm) && ep.tcp_mm.length === 3) {
         p3 = [ep.tcp_mm[0] / 1000.0, ep.tcp_mm[1] / 1000.0, ep.tcp_mm[2] / 1000.0];
       }
-      if (p3) tcps.push({ p3, label: `◎ ${ep.name || '终点'}`, isEnd: true });
+      if (p3) tcps.push({ p3, label: `◎ ${ep.name || '终点'}` + cpShortTag(ep), isEnd: true, col: '#ef4444' });
     }
     for (const item of tcps) {
       // Z drop-line to floor plane
       drawLine(item.p3, [item.p3[0], item.p3[1], 0], item.isEnd ? 'rgba(239,68,68,0.40)' : 'rgba(56,189,248,0.34)', 1.1, [3, 3]);
-      drawDot([item.p3[0], item.p3[1], 0], 2.8, item.isEnd ? 'rgba(239,68,68,0.45)' : 'rgba(56,189,248,0.45)');
+      drawDot([item.p3[0], item.p3[1], 0], 2.8, item.col);
       if (item.isEnd) {
         drawDot(item.p3, 11.0, 'rgba(239,68,68,0.28)', 'rgba(248,113,113,0.8)', 1.2);
       }
-      drawDot(item.p3, item.isEnd ? 6.5 : 5.2, item.isEnd ? '#ef4444' : '#38bdf8', '#ffffff', 1.6);
+      drawDot(item.p3, item.isEnd ? 6.5 : 5.2, item.col, '#ffffff', 1.6);
       const sp = proj(item.p3);
       if (sp) {
         ctx.font = item.isEnd ? 'bold 11.5px sans-serif' : 'bold 10.5px sans-serif';
-        ctx.fillStyle = item.isEnd ? '#fca5a5' : '#bae6fd';
+        ctx.fillStyle = item.isEnd ? '#fca5a5' : '#e2e8f0';
         ctx.fillText(item.label, sp[0] + 9, sp[1] - 6);
       }
     }
@@ -3739,6 +4808,8 @@ initStaticWidgets();
 init3dVisualizer();
 loadParams('spacemouse');
 loadParams('orchestrator');
+loadScrewdriverConfig();
+loadToolConfigs();
 connectSse();
 </script>
 </body>

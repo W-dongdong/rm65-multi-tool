@@ -81,7 +81,9 @@ public:
   JodellEvs01Driver(std::shared_ptr<ModbusRtuBus> bus, const SuctionConfig & cfg);
 
   DriverResult initialize_after_power_on();
-  DriverResult suck(int target_vacuum_pct, int min_vacuum_pct, int timeout_100ms);
+  DriverResult clear_fault();
+  DriverResult suck(
+    int target_vacuum_pct, int min_vacuum_pct, int timeout_100ms, bool wait_done = false);
   DriverResult release();
   DriverResult stop();
   DriverResult poll_status();
@@ -103,6 +105,10 @@ struct GripperState
   bool pos_reached{false};
   bool torque_reached{false};
   bool grasped{false};
+  bool empty_grasp{false};
+  bool calibrating{false};
+  uint16_t status_word{0};
+  uint16_t flag_word{0};
   double position_mm{std::numeric_limits<double>::quiet_NaN()};
   uint16_t current_raw{0};
   int32_t alarm_code{0};
@@ -114,19 +120,39 @@ class ChangingTekGripperDriver
 public:
   ChangingTekGripperDriver(std::shared_ptr<ModbusRtuBus> bus, const GripperConfig & cfg);
 
+  // Handles ~2s power-on self-calibration grace window, then clears alarm & enables.
+  DriverResult initialize_after_power_on();
+  DriverResult clear_alarm();
+  DriverResult set_motion_profile(int speed_pct, int force_pct, int acc = -1, int dec = -1);
   DriverResult enable(bool en);
+  // Preserved general position mode.
   DriverResult move_to(double target_mm, int speed_pct, int force_pct, bool wait_done);
   DriverResult open(int speed_pct = -1, int force_pct = -1, bool wait_done = true);
   DriverResult close(int speed_pct = -1, int force_pct = -1, bool wait_done = true);
+  // Primary production mode: force-controlled close with empty-grasp detection.
+  DriverResult grasp_with_force(
+    int force_pct,
+    int speed_pct = -1,
+    double target_close_mm = -1.0,
+    double empty_margin_mm = -1.0,
+    bool wait_done = true);
   DriverResult poll_status();
 
   GripperState state() const { return state_; }
   void mark_offline();
 
 private:
+  bool is_ctag2f90d_0400() const { return cfg_.feedback_mode == "ctag2f90d_0400"; }
+  DriverResult write_target_position(double target_mm);
+  DriverResult wait_until_settled(bool is_grasp_mode);
+  DriverResult poll_status_0400();
+  DriverResult poll_status_v1_0600();
+
   std::shared_ptr<ModbusRtuBus> bus_;
   GripperConfig cfg_;
   GripperState state_;
+  bool last_cmd_was_grasp_{false};
+  double last_target_mm_{0.0};
 };
 
 struct ScrewdriverState

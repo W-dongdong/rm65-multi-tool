@@ -66,11 +66,21 @@ struct SuctionConfig
 struct GripperConfig
 {
   uint8_t slave_id{3};
+  // "v1_0600": V1.1.1 closed-loop stepper feedback map (0x0601..0x0612).
+  // "ctag2f90d_0400": verified CTAG2F90-D servo telemetry map (0x0400..0x041F).
+  std::string feedback_mode{"v1_0600"};
   uint16_t reg_enable{0x0100};
   uint16_t reg_target_pos{0x0102};
   uint16_t reg_speed{0x0104};
   uint16_t reg_force{0x0105};
+  uint16_t reg_acc{0x0106};
+  uint16_t reg_dec{0x0107};
   uint16_t reg_trigger{0x0108};
+  uint16_t reg_alarm_reset{0x0110};
+  uint16_t reg_status_word{0x0401};
+  uint16_t reg_flag_word{0x0403};
+  uint16_t reg_real_pos_0400{0x0418};
+  uint16_t reg_current_0400{0x041A};
   uint16_t reg_torque_reached{0x0601};
   uint16_t reg_pos_reached{0x0602};
   uint16_t reg_ready{0x0604};
@@ -81,9 +91,13 @@ struct GripperConfig
   double max_stroke_mm{90.0};
   double open_position_mm{90.0};
   double close_position_mm{0.0};
+  double empty_close_margin_mm{2.0};
   int default_speed_pct{50};
   int default_force_pct{50};
   int move_timeout_ms{3000};
+  int power_on_calibration_ms{2500};
+  int settle_window_ms{250};
+  double settle_pos_tol_mm{0.35};
 };
 
 struct ScrewdriverConfig

@@ -140,7 +140,9 @@ public:
   BusResult read_input_registers(
     uint8_t slave_id, uint16_t addr, uint16_t count, std::vector<uint16_t> & out_regs);
 
-  BusResult write_single_coil(uint8_t slave_id, uint16_t addr, bool on);
+  BusResult write_single_coil(
+    uint8_t slave_id, uint16_t addr, bool on,
+    int timeout_override_ms = -1, int max_retries_override = -1);
 
   BusResult write_single_register(uint8_t slave_id, uint16_t addr, uint16_t value);
 
@@ -152,7 +154,7 @@ public:
   int min_frame_gap_ms() const { return min_frame_gap_ms_; }
 
 private:
-  BusResult execute_with_retry(const std::function<BusResult()> & op);
+  BusResult execute_with_retry(const std::function<BusResult()> & op, int max_retries_override = -1);
 
   std::shared_ptr<IModbusTransport> transport_;
   int min_frame_gap_ms_;

@@ -253,7 +253,8 @@ BusResult ModbusRtuBus::initialize()
   return transport_->initialize_bus();
 }
 
-BusResult ModbusRtuBus::execute_with_retry(const std::function<BusResult()> & op)
+BusResult ModbusRtuBus::execute_with_retry(
+  const std::function<BusResult()> & op, int max_retries_override)
 {
   std::lock_guard<std::mutex> lock(bus_mutex_);
   if (!transport_) {
@@ -263,7 +264,8 @@ BusResult ModbusRtuBus::execute_with_retry(const std::function<BusResult()> & op
   ++stats_.total_requests;
   BusResult last_res;
 
-  for (int attempt = 0; attempt <= max_retries_; ++attempt) {
+  const int effective_retries = (max_retries_override >= 0) ? max_retries_override : max_retries_;
+  for (int attempt = 0; attempt <= effective_retries; ++attempt) {
     if (attempt > 0) {
       ++stats_.retries;
     }
@@ -373,11 +375,13 @@ BusResult ModbusRtuBus::read_input_registers(
   });
 }
 
-BusResult ModbusRtuBus::write_single_coil(uint8_t slave_id, uint16_t addr, bool on)
+BusResult ModbusRtuBus::write_single_coil(
+  uint8_t slave_id, uint16_t addr, bool on, int timeout_override_ms, int max_retries_override)
 {
+  const int eff_timeout = (timeout_override_ms > 0) ? timeout_override_ms : timeout_ms_;
   return execute_with_retry([&]() {
-    return transport_->write_single_coil(slave_id, addr, on, timeout_ms_);
-  });
+    return transport_->write_single_coil(slave_id, addr, on, eff_timeout);
+  }, max_retries_override);
 }
 
 BusResult ModbusRtuBus::write_single_register(

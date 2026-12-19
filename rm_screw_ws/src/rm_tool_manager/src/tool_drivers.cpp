@@ -48,7 +48,9 @@ DriverResult QuickLinkL2Driver::probe_firmware()
     state_.firmware_version = "V1.0";
   } else {
     state_.is_v1_1 = (fw > 0x0100);
-    state_.firmware_version = "0x" + std::to_string(fw);
+    const unsigned maj = (fw >> 8) & 0xFFU;
+    const unsigned min = fw & 0xFFU;
+    state_.firmware_version = "V" + std::to_string(maj) + "." + std::to_string(min);
   }
   return DriverResult::success("Firmware " + state_.firmware_version);
 }
@@ -115,7 +117,7 @@ DriverResult QuickLinkL2Driver::poll_status()
 
 DriverResult QuickLinkL2Driver::set_power(bool on)
 {
-  const auto wr = bus_->write_single_coil(cfg_.slave_id, cfg_.coil_power, on);
+  const auto wr = bus_->write_single_coil(cfg_.slave_id, cfg_.coil_power, on, 1200, 1);
   if (!wr.ok) {
     return DriverResult::failure("QuickLink set_power write failed: " + wr.detail);
   }
@@ -147,7 +149,8 @@ DriverResult QuickLinkL2Driver::lock()
     }
   }
 
-  const auto wr = bus_->write_single_coil(cfg_.slave_id, cfg_.coil_lock, true);
+  // Single-shot 3.0s timeout: QuickLink L2 replies to 05H only after mechanical lock finishes.
+  const auto wr = bus_->write_single_coil(cfg_.slave_id, cfg_.coil_lock, true, 3000, 0);
   if (!wr.ok) {
     return DriverResult::failure("QuickLink lock write failed: " + wr.detail);
   }
@@ -195,7 +198,8 @@ DriverResult QuickLinkL2Driver::unlock()
       "Anti-hot-plug violation: tool-side 24V power is still ON (0x0001==1); refusing unlock");
   }
 
-  const auto wr = bus_->write_single_coil(cfg_.slave_id, cfg_.coil_lock, false);
+  // Single-shot 3.0s timeout: QuickLink L2 replies to 05H only after mechanical unlock finishes.
+  const auto wr = bus_->write_single_coil(cfg_.slave_id, cfg_.coil_lock, false, 3000, 0);
   if (!wr.ok) {
     return DriverResult::failure("QuickLink unlock write failed: " + wr.detail);
   }
@@ -259,8 +263,46 @@ DriverResult JodellEvs01Driver::initialize_after_power_on()
   return DriverResult::success("EVS01 enabled (rACT=1)");
 }
 
-DriverResult JodellEvs01Driver::suck(int target_vacuum_pct, int min_vacuum_pct, int timeout_100ms)
+DriverResult JodellEvs01Driver::clear_fault()
 {
+  // Per EVS08 manual V1.1 §6.2.1: rACT=0 stops and clears all latched faults, then re-enable.
+  const auto clr_res = bus_->write_multiple_registers(cfg_.slave_id, cfg_.reg_ctrl, {0x0000});
+  if (!clr_res.ok) {
+    return DriverResult::failure("EVS01 clear_fault (rACT=0) failed: " + clr_res.detail);
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(60));
+  const auto m_res = bus_->write_multiple_registers(cfg_.slave_id, cfg_.reg_mode, {0x0000});
+  if (!m_res.ok) {
+    return DriverResult::failure("EVS01 clear_fault set Modbus mode failed: " + m_res.detail);
+  }
+  const auto e_res = bus_->write_multiple_registers(cfg_.slave_id, cfg_.reg_ctrl, {0x0001});
+  if (!e_res.ok) {
+    return DriverResult::failure("EVS01 clear_fault re-enable (rACT=1) failed: " + e_res.detail);
+  }
+  const auto st = poll_status();
+  if (!st.ok) {
+    return st;
+  }
+  if (!state_.activated) {
+    return DriverResult::failure("EVS01 did not report gACT=1 after clear_fault");
+  }
+  if (state_.fault_code != 0) {
+    return DriverResult::failure(
+      "EVS01 fault remains after clear_fault (fault_code=" + std::to_string(state_.fault_code) + ")");
+  }
+  return DriverResult::success("EVS01 fault cleared and re-enabled");
+}
+
+DriverResult JodellEvs01Driver::suck(
+  int target_vacuum_pct, int min_vacuum_pct, int timeout_100ms, bool wait_done)
+{
+  if (state_.fault_code != 0) {
+    const auto clr = clear_fault();
+    if (!clr.ok) {
+      return clr;
+    }
+  }
+
   const int tgt = std::clamp(
     target_vacuum_pct > 0 ? target_vacuum_pct : cfg_.default_target_vacuum_pct,
     1, cfg_.max_vacuum_pct);
@@ -292,8 +334,31 @@ DriverResult JodellEvs01Driver::suck(int target_vacuum_pct, int min_vacuum_pct, 
   if (!st.ok) {
     return st;
   }
-  return DriverResult::success(
-    state_.attached ? "Suction active and workpiece attached" : "Suction active (no workpiece detected yet)");
+  if (!wait_done) {
+    return DriverResult::success(
+      state_.attached ? "Suction active and workpiece attached" : "Suction active (no workpiece detected yet)");
+  }
+
+  const auto deadline = std::chrono::steady_clock::now() +
+    std::chrono::milliseconds(to_100ms * 100 + 1500);
+  while (true) {
+    if (state_.attached) {
+      return DriverResult::success(
+        "Suction attached (vacuum=" + std::to_string(static_cast<int>(std::llround(state_.vacuum_kpa))) + " kPa)");
+    }
+    if (state_.fault_code != 0) {
+      return DriverResult::failure(
+        "Suction failed/timeout (fault_code=" + std::to_string(state_.fault_code) + ")");
+    }
+    if (std::chrono::steady_clock::now() >= deadline) {
+      return DriverResult::failure("Suction wait_done timeout (no workpiece attached)");
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(80));
+    const auto p = poll_status();
+    if (!p.ok) {
+      return p;
+    }
+  }
 }
 
 DriverResult JodellEvs01Driver::release()
@@ -410,10 +475,90 @@ void ChangingTekGripperDriver::mark_offline()
   state_.pos_reached = false;
   state_.torque_reached = false;
   state_.grasped = false;
+  state_.empty_grasp = false;
+  state_.calibrating = false;
+  state_.status_word = 0;
+  state_.flag_word = 0;
   state_.position_mm = kNaN;
   state_.current_raw = 0;
   state_.alarm_code = 0;
   state_.state_name = "OFFLINE";
+}
+
+DriverResult ChangingTekGripperDriver::initialize_after_power_on()
+{
+  // CTAG2F90-D performs ~2s self-calibration after 24V power-on during which RS485 may not reply.
+  const int cal_ms = std::max(0, cfg_.power_on_calibration_ms);
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(cal_ms);
+  state_.calibrating = true;
+  state_.state_name = "CALIBRATING";
+
+  DriverResult last_poll = DriverResult::failure("No response during gripper power-on calibration");
+  while (true) {
+    last_poll = poll_status();
+    if (last_poll.ok) {
+      break;
+    }
+    if (std::chrono::steady_clock::now() >= deadline) {
+      state_.calibrating = false;
+      return DriverResult::failure(
+        "Gripper did not come online after power-on calibration window (" +
+        std::to_string(cal_ms) + " ms): " + last_poll.message);
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(150));
+  }
+
+  state_.calibrating = false;
+  if (is_ctag2f90d_0400()) {
+    (void)clear_alarm();
+  }
+  return enable(true);
+}
+
+DriverResult ChangingTekGripperDriver::clear_alarm()
+{
+  const auto r = bus_->write_single_register(cfg_.slave_id, cfg_.reg_alarm_reset, 1);
+  if (!r.ok) {
+    return DriverResult::failure("Gripper clear_alarm write failed: " + r.detail);
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  const auto st = poll_status();
+  if (!st.ok) {
+    return st;
+  }
+  return DriverResult::success("Gripper alarm cleared");
+}
+
+DriverResult ChangingTekGripperDriver::set_motion_profile(
+  int speed_pct, int force_pct, int acc, int dec)
+{
+  const int spd = std::clamp(speed_pct > 0 ? speed_pct : cfg_.default_speed_pct, 1, 100);
+  const int frc = std::clamp(force_pct > 0 ? force_pct : cfg_.default_force_pct, 1, 100);
+  if (const auto r = bus_->write_single_register(
+        cfg_.slave_id, cfg_.reg_speed, static_cast<uint16_t>(spd)); !r.ok)
+  {
+    return DriverResult::failure("Gripper write speed failed: " + r.detail);
+  }
+  if (const auto r = bus_->write_single_register(
+        cfg_.slave_id, cfg_.reg_force, static_cast<uint16_t>(frc)); !r.ok)
+  {
+    return DriverResult::failure("Gripper write force failed: " + r.detail);
+  }
+  if (acc > 0) {
+    if (const auto r = bus_->write_single_register(
+          cfg_.slave_id, cfg_.reg_acc, static_cast<uint16_t>(acc)); !r.ok)
+    {
+      return DriverResult::failure("Gripper write acc failed: " + r.detail);
+    }
+  }
+  if (dec > 0) {
+    if (const auto r = bus_->write_single_register(
+          cfg_.slave_id, cfg_.reg_dec, static_cast<uint16_t>(dec)); !r.ok)
+    {
+      return DriverResult::failure("Gripper write dec failed: " + r.detail);
+    }
+  }
+  return DriverResult::success("Gripper motion profile updated");
 }
 
 DriverResult ChangingTekGripperDriver::enable(bool en)
@@ -432,46 +577,71 @@ DriverResult ChangingTekGripperDriver::enable(bool en)
   return DriverResult::success(en ? "Gripper enabled" : "Gripper disabled");
 }
 
-DriverResult ChangingTekGripperDriver::move_to(
-  double target_mm, int speed_pct, int force_pct, bool wait_done)
+DriverResult ChangingTekGripperDriver::write_target_position(double target_mm)
 {
   const double clamped_mm = std::clamp(target_mm, 0.0, cfg_.max_stroke_mm);
-  const int spd = std::clamp(
-    speed_pct > 0 ? speed_pct : cfg_.default_speed_pct, 1, 100);
-  const int frc = std::clamp(
-    force_pct > 0 ? force_pct : cfg_.default_force_pct, 1, 100);
-
   const int32_t units =
     static_cast<int32_t>(std::llround(clamped_mm * cfg_.pos_units_per_mm));
   const uint32_t u_units = static_cast<uint32_t>(units);
   const uint16_t hi = static_cast<uint16_t>((u_units >> 16) & 0xFFFF);
   const uint16_t lo = static_cast<uint16_t>(u_units & 0xFFFF);
 
+  if (is_ctag2f90d_0400()) {
+    // Verified on real CTAG2F90-D: 06H single-register writes to 0x0102/0x0103 are clean & reliable.
+    if (const auto r = bus_->write_single_register(cfg_.slave_id, cfg_.reg_target_pos, hi); !r.ok) {
+      return DriverResult::failure("Gripper write target pos hi failed: " + r.detail);
+    }
+    if (const auto r = bus_->write_single_register(
+          cfg_.slave_id, static_cast<uint16_t>(cfg_.reg_target_pos + 1), lo); !r.ok)
+    {
+      return DriverResult::failure("Gripper write target pos lo failed: " + r.detail);
+    }
+    return DriverResult::success();
+  }
+
   if (const auto r = bus_->write_multiple_registers(cfg_.slave_id, cfg_.reg_target_pos, {hi, lo});
       !r.ok)
   {
     return DriverResult::failure("Gripper write target position failed: " + r.detail);
   }
-  if (const auto r = bus_->write_single_register(cfg_.slave_id, cfg_.reg_speed, static_cast<uint16_t>(spd));
-      !r.ok)
-  {
-    return DriverResult::failure("Gripper write speed failed: " + r.detail);
-  }
-  if (const auto r = bus_->write_single_register(cfg_.slave_id, cfg_.reg_force, static_cast<uint16_t>(frc));
-      !r.ok)
-  {
-    return DriverResult::failure("Gripper write force failed: " + r.detail);
-  }
-  if (const auto r = bus_->write_single_register(cfg_.slave_id, cfg_.reg_trigger, 1); !r.ok) {
-    return DriverResult::failure("Gripper trigger move failed: " + r.detail);
-  }
+  return DriverResult::success();
+}
 
-  if (!wait_done) {
-    return poll_status();
-  }
-
+DriverResult ChangingTekGripperDriver::wait_until_settled(bool is_grasp_mode)
+{
   const auto deadline =
     std::chrono::steady_clock::now() + std::chrono::milliseconds(cfg_.move_timeout_ms);
+
+  if (!is_ctag2f90d_0400()) {
+    while (true) {
+      const auto st = poll_status();
+      if (!st.ok) {
+        return st;
+      }
+      if (state_.alarm_code != 0) {
+        return DriverResult::failure(
+          "Gripper alarm bitmask=0x" + std::to_string(state_.alarm_code));
+      }
+      if (state_.ready || state_.torque_reached || state_.pos_reached) {
+        return DriverResult::success(
+          state_.grasped ? "Gripper grasped object (torque reached)"
+                         : "Gripper reached target position");
+      }
+      if (std::chrono::steady_clock::now() >= deadline) {
+        break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    }
+    return DriverResult::failure("Gripper move timed out waiting for completion");
+  }
+
+  // Give CTAG2F90-D time to start motion and clear previous 0x0401 settled flags.
+  std::this_thread::sleep_for(std::chrono::milliseconds(120));
+  double stable_ref_mm = std::numeric_limits<double>::quiet_NaN();
+  auto stable_since = std::chrono::steady_clock::now();
+  const int settle_ms = std::max(100, cfg_.settle_window_ms);
+  const double tol_mm = std::max(0.05, cfg_.settle_pos_tol_mm);
+
   while (true) {
     const auto st = poll_status();
     if (!st.ok) {
@@ -481,22 +651,68 @@ DriverResult ChangingTekGripperDriver::move_to(
       return DriverResult::failure(
         "Gripper alarm bitmask=0x" + std::to_string(state_.alarm_code));
     }
-    if (state_.ready || state_.torque_reached || state_.pos_reached) {
-      return DriverResult::success(
-        state_.grasped ? "Gripper grasped object (torque reached)" : "Gripper reached target position");
+    const auto now = std::chrono::steady_clock::now();
+    if (std::isfinite(state_.position_mm)) {
+      if (!std::isfinite(stable_ref_mm) || std::abs(state_.position_mm - stable_ref_mm) > tol_mm) {
+        stable_ref_mm = state_.position_mm;
+        stable_since = now;
+      }
+      const auto stable_elapsed_ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(now - stable_since).count();
+      const bool settled_by_status = state_.ready && (state_.pos_reached || state_.torque_reached);
+      const bool settled_by_pos = stable_elapsed_ms >= settle_ms;
+      const bool near_target = std::abs(state_.position_mm - last_target_mm_) <= std::max(0.8, tol_mm);
+      if (settled_by_status && (is_grasp_mode ? settled_by_pos || near_target : (near_target || settled_by_pos))) {
+        return DriverResult::success("Gripper motion settled");
+      }
+      if (settled_by_pos && (near_target || (is_grasp_mode && state_.torque_reached))) {
+        return DriverResult::success("Gripper position stabilized");
+      }
     }
-    if (std::chrono::steady_clock::now() >= deadline) {
+    if (now >= deadline) {
       break;
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
   }
-
   return DriverResult::failure("Gripper move timed out waiting for completion");
+}
+
+DriverResult ChangingTekGripperDriver::move_to(
+  double target_mm, int speed_pct, int force_pct, bool wait_done)
+{
+  const double clamped_mm = std::clamp(target_mm, 0.0, cfg_.max_stroke_mm);
+  last_cmd_was_grasp_ = false;
+  last_target_mm_ = clamped_mm;
+  state_.empty_grasp = false;
+
+  if (const auto r = write_target_position(clamped_mm); !r.ok) {
+    return r;
+  }
+  if (const auto r = set_motion_profile(speed_pct, force_pct); !r.ok) {
+    return r;
+  }
+  if (const auto r = bus_->write_single_register(cfg_.slave_id, cfg_.reg_trigger, 1); !r.ok) {
+    return DriverResult::failure("Gripper trigger move failed: " + r.detail);
+  }
+  if (!wait_done) {
+    return poll_status();
+  }
+  const auto res = wait_until_settled(false);
+  if (!res.ok) {
+    return res;
+  }
+  return DriverResult::success(
+    state_.grasped ? "Gripper grasped object (torque reached)" : "Gripper reached target position");
 }
 
 DriverResult ChangingTekGripperDriver::open(int speed_pct, int force_pct, bool wait_done)
 {
-  return move_to(cfg_.open_position_mm, speed_pct, force_pct, wait_done);
+  const auto res = move_to(cfg_.open_position_mm, speed_pct, force_pct, wait_done);
+  if (res.ok) {
+    state_.grasped = false;
+    state_.empty_grasp = false;
+  }
+  return res;
 }
 
 DriverResult ChangingTekGripperDriver::close(int speed_pct, int force_pct, bool wait_done)
@@ -504,7 +720,175 @@ DriverResult ChangingTekGripperDriver::close(int speed_pct, int force_pct, bool 
   return move_to(cfg_.close_position_mm, speed_pct, force_pct, wait_done);
 }
 
+DriverResult ChangingTekGripperDriver::grasp_with_force(
+  int force_pct, int speed_pct, double target_close_mm, double empty_margin_mm, bool wait_done)
+{
+  const double close_mm = std::clamp(
+    target_close_mm >= 0.0 ? target_close_mm : cfg_.close_position_mm, 0.0, cfg_.max_stroke_mm);
+  const double margin_mm =
+    empty_margin_mm >= 0.0 ? empty_margin_mm : cfg_.empty_close_margin_mm;
+  const int frc = std::clamp(force_pct > 0 ? force_pct : cfg_.default_force_pct, 1, 100);
+  const int spd = std::clamp(speed_pct > 0 ? speed_pct : cfg_.default_speed_pct, 1, 100);
+
+  last_cmd_was_grasp_ = true;
+  last_target_mm_ = close_mm;
+  state_.grasped = false;
+  state_.empty_grasp = false;
+
+  if (const auto r = write_target_position(close_mm); !r.ok) {
+    return r;
+  }
+  if (const auto r = set_motion_profile(spd, frc); !r.ok) {
+    return r;
+  }
+  if (const auto r = bus_->write_single_register(cfg_.slave_id, cfg_.reg_trigger, 1); !r.ok) {
+    return DriverResult::failure("Gripper trigger grasp failed: " + r.detail);
+  }
+  if (!wait_done) {
+    return poll_status();
+  }
+
+  const auto wait_res = wait_until_settled(true);
+  if (!wait_res.ok) {
+    state_.grasped = false;
+    return wait_res;
+  }
+
+  if (state_.alarm_code != 0) {
+    state_.grasped = false;
+    state_.empty_grasp = false;
+    state_.state_name = "ALARM";
+    return DriverResult::failure(
+      "Gripper alarm during grasp: 0x" + std::to_string(state_.alarm_code));
+  }
+
+  const double dist_to_empty = std::abs(state_.position_mm - close_mm);
+  if (!std::isfinite(state_.position_mm) || dist_to_empty <= margin_mm) {
+    state_.grasped = false;
+    state_.empty_grasp = true;
+    state_.state_name = "EMPTY_GRASP";
+    return DriverResult::failure(
+      "EMPTY_GRASP: gripper closed empty at " + std::to_string(state_.position_mm) +
+      " mm (no object detected)");
+  }
+
+  if (!is_ctag2f90d_0400() && !state_.torque_reached) {
+    state_.grasped = false;
+    state_.empty_grasp = true;
+    state_.state_name = "EMPTY_GRASP";
+    return DriverResult::failure("EMPTY_GRASP: torque not reached during grasp");
+  }
+
+  state_.grasped = true;
+  state_.empty_grasp = false;
+  state_.state_name = "GRASPED";
+  return DriverResult::success(
+    "GRASPED: object held at " + std::to_string(state_.position_mm) +
+    " mm with force=" + std::to_string(frc) + "%");
+}
+
 DriverResult ChangingTekGripperDriver::poll_status()
+{
+  if (is_ctag2f90d_0400()) {
+    return poll_status_0400();
+  }
+  return poll_status_v1_0600();
+}
+
+DriverResult ChangingTekGripperDriver::poll_status_0400()
+{
+  uint16_t en_reg = 0;
+  const auto r_en = bus_->read_holding_register(cfg_.slave_id, cfg_.reg_enable, en_reg);
+  if (!r_en.ok) {
+    mark_offline();
+    return DriverResult::failure("Gripper read enable state failed: " + r_en.detail);
+  }
+
+  std::vector<uint16_t> b0;
+  const auto r0 = bus_->read_holding_registers(cfg_.slave_id, 0x0400, 8, b0);
+  if (!r0.ok || b0.size() < 8) {
+    mark_offline();
+    return DriverResult::failure("Gripper read 0x0400 status block failed: " + r0.detail);
+  }
+
+  std::vector<uint16_t> b1;
+  const auto r1 = bus_->read_holding_registers(cfg_.slave_id, 0x0414, 12, b1);
+  if (!r1.ok || b1.size() < 12) {
+    mark_offline();
+    return DriverResult::failure("Gripper read 0x0414 telemetry block failed: " + r1.detail);
+  }
+
+  const size_t st_idx = static_cast<size_t>(cfg_.reg_status_word - 0x0400);
+  const size_t fl_idx = static_cast<size_t>(cfg_.reg_flag_word - 0x0400);
+  const size_t pos_idx = static_cast<size_t>(cfg_.reg_real_pos_0400 - 0x0414);
+  const size_t cur_idx = static_cast<size_t>(cfg_.reg_current_0400 + 1 - 0x0414);
+
+  const uint16_t status_word = (st_idx < b0.size()) ? b0[st_idx] : 0;
+  const uint16_t flag_word = (fl_idx < b0.size()) ? b0[fl_idx] : 0;
+  const uint16_t pos_hi = (pos_idx < b1.size()) ? b1[pos_idx] : 0;
+  const uint16_t pos_lo = (pos_idx + 1 < b1.size()) ? b1[pos_idx + 1] : 0;
+  const uint16_t cur_mag = (cur_idx < b1.size()) ? b1[cur_idx] : 0;
+
+  const uint32_t u_pos = (static_cast<uint32_t>(pos_hi) << 16) | static_cast<uint32_t>(pos_lo);
+  const int32_t s_pos = static_cast<int32_t>(u_pos);
+  const double pos_mm = static_cast<double>(s_pos) / cfg_.pos_units_per_mm;
+
+  state_.online = true;
+  state_.enabled = (en_reg != 0);
+  state_.status_word = status_word;
+  state_.flag_word = flag_word;
+  state_.position_mm = pos_mm;
+  state_.current_raw = cur_mag;
+  state_.alarm_code = 0;
+
+  // Verified on real CTAG2F90-D via 8 Hz trace:
+  //   0x0401 == 0x00 -> actively moving
+  //   0x0401 == 0x15 -> settled / in-position idle (bits 0, 2, 4)
+  //   0x0401 == 0x18 / 0x1D -> torque/force holding active (bit 3 = 0x08)
+  state_.ready = (status_word & 0x0001) != 0;
+  state_.pos_reached = (status_word & 0x0005) == 0x0005;
+  state_.torque_reached = (status_word & 0x0008) != 0;
+
+  const double dist_to_empty = std::abs(pos_mm - cfg_.close_position_mm);
+  const double dist_to_open = std::abs(pos_mm - cfg_.open_position_mm);
+  const bool at_empty = dist_to_empty <= cfg_.empty_close_margin_mm;
+  const bool at_open = dist_to_open <= cfg_.empty_close_margin_mm;
+
+  if (state_.ready && !at_empty && !at_open && state_.torque_reached) {
+    state_.grasped = true;
+    state_.empty_grasp = false;
+  } else if (at_open) {
+    state_.grasped = false;
+    state_.empty_grasp = false;
+  } else if (at_empty && last_cmd_was_grasp_ && state_.ready) {
+    state_.grasped = false;
+    state_.empty_grasp = true;
+  } else if (at_empty) {
+    state_.grasped = false;
+  }
+
+  if (state_.alarm_code != 0) {
+    state_.state_name = "ALARM";
+  } else if (!state_.enabled) {
+    state_.state_name = "DISABLED";
+  } else if (state_.empty_grasp) {
+    state_.state_name = "EMPTY_GRASP";
+  } else if (state_.grasped) {
+    state_.state_name = "GRASPED";
+  } else if (status_word == 0x0000) {
+    state_.state_name = "MOVING";
+  } else if (at_open && state_.ready) {
+    state_.state_name = "OPEN";
+  } else if (state_.ready) {
+    state_.state_name = "READY";
+  } else {
+    state_.state_name = "MOVING";
+  }
+
+  return DriverResult::success();
+}
+
+DriverResult ChangingTekGripperDriver::poll_status_v1_0600()
 {
   uint16_t en_reg = 0;
   const auto r_en = bus_->read_holding_register(cfg_.slave_id, cfg_.reg_enable, en_reg);
@@ -586,6 +970,8 @@ DriverResult ChangingTekGripperDriver::poll_status()
     state_.state_name = "ALARM";
   } else if (!state_.enabled) {
     state_.state_name = "DISABLED";
+  } else if (state_.empty_grasp) {
+    state_.state_name = "EMPTY_GRASP";
   } else if (state_.grasped) {
     state_.state_name = "GRASPED";
   } else if (state_.pos_reached) {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -71,6 +72,9 @@ private:
 
   void on_heartbeat_timer();
 
+  bool scan_and_activate_mounted_tool_locked(
+    bool already_powered, std::string & detected_tool, std::string & detail_msg);
+
   rm_screw_interfaces::msg::ToolSystemState build_state_msg_locked() const;
   void publish_state_locked();
   void trigger_cross_module_sync(const std::string & tool_profile);
@@ -99,12 +103,20 @@ private:
   std::string active_tool_id_{"empty_quicklink"};
   bool bus_initialized_{false};
   bool state_valid_{false};
+  bool last_ql_ready_for_scan_{false};
   int consecutive_hb_failures_{0};
+  std::chrono::steady_clock::time_point tool_power_on_time_{};
+  bool has_tool_power_on_time_{false};
   std::atomic<uint64_t> published_state_count_{0};
 
   rclcpp::Publisher<rm_screw_interfaces::msg::ToolSystemState>::SharedPtr pub_state_;
   rclcpp::Service<rm_screw_interfaces::srv::ToolControl>::SharedPtr srv_tool_control_;
   rclcpp::TimerBase::SharedPtr heartbeat_timer_;
+
+  // [TEMP_BENCH_BYPASS] Remove after real-hardware bench testing is complete.
+  std::atomic<bool> bench_bypass_interlocks_{false};
+  std::atomic<bool> screwdriver_bench_mode_{false};
+  rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr param_cb_handle_;
 
   rclcpp::Client<rm_screw_interfaces::srv::SetToolProfile>::SharedPtr recorder_client_;
   std::shared_ptr<rclcpp::AsyncParametersClient> orchestrator_param_client_;
