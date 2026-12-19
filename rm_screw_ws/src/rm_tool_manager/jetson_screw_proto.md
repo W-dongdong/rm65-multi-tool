@@ -42,6 +42,8 @@ QuickLink L2（快换）：
 - ESP32 的 5V 由 USB 提供，继电器模块逻辑电源按模块规格供电；电机电源与逻辑电源/地线按电控规范处理；
 - `GPIO2` 信号电平与极性以实际螺丝刀输出为准（本文按“高 = 扭力到位”编写）。
 
+Jetson 侧环境备注（当前实机）：CH340 对应 USB `1a86:7523`；内核需要 `ch341` 模块（本机已编译安装并通过 `/etc/modules-load.d/esp32-ch341.conf` 自动加载）。同时已 mask `brltty-udev.service`/`brltty.service`，否则 braille 守护进程会占用该 USB 设备而不生成 `ttyUSB`。实际端口为 `/dev/ttyUSB0`，稳定软链接为 `/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0`，并已通过 udev 规则授予 `plugdev` 组读写权限。
+
 ---
 
 ## 3. 工具侧动作时序
@@ -200,7 +202,7 @@ EVT   <kind> <detail>
 screwdriver:
   backend: "auto"                  # auto：mock 总线用旧模拟继电器，真实总线用 ESP32
   supports_reverse: false
-  serial_port: "/dev/serial/by-id/usb-...-if00"
+  serial_port: "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"
   baudrate: 115200
   feed_to_rotate_delay_s: 1.0      # Jetson 侧控制：上钉完成 -> ROTATE 的等待
   pulse_on_ms: 35                  # 双脉冲单次脉宽（固件/配置保持）

@@ -81,7 +81,7 @@ screwdriver:
   # auto: mock 总线走旧 Modbus 模拟继电器；真实总线走 ESP32 USB 串口控制。
   # 显式值：auto | esp32_serial | modbus_relay
   backend: "auto"
-  serial_port: "/dev/ttyUSB0"          # 建议改为 /dev/serial/by-id/usb-...-if00
+  serial_port: "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0"  # Jetson CH340 (ESP32) stable path; /dev/ttyUSB0 is equivalent
   baudrate: 115200
   feed_to_rotate_delay_s: 1.0          # Jetson 控制：上钉完成 -> ROTATE 的等待
   pulse_on_ms: 35                      # 固件双脉冲参数（文档约定）
