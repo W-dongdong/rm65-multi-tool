@@ -610,11 +610,26 @@ ScrewdriverRelayDriver::ScrewdriverRelayDriver(
 void ScrewdriverRelayDriver::mark_offline()
 {
   state_.online = false;
+  state_.link_ok = false;
   state_.running = false;
   state_.reverse = false;
+  state_.relay_on = false;
+  state_.torque_reached = false;
   state_.elapsed_s = 0.0;
   state_.target_duration_s = 0.0;
   state_.state_name = "OFFLINE";
+}
+
+DriverResult ScrewdriverRelayDriver::next_cycle()
+{
+  return DriverResult::failure(
+    "Split NEXT/ROTATE cycle is only supported by the ESP32 serial screwdriver backend");
+}
+
+DriverResult ScrewdriverRelayDriver::rotate()
+{
+  return DriverResult::failure(
+    "Split NEXT/ROTATE cycle is only supported by the ESP32 serial screwdriver backend");
 }
 
 DriverResult ScrewdriverRelayDriver::start(double duration_s, bool reverse)
@@ -714,7 +729,9 @@ DriverResult ScrewdriverRelayDriver::poll_status()
 
   const bool fwd_on = (fwd_bit[0] != 0);
   state_.online = true;
+  state_.link_ok = true;
   state_.running = fwd_on || rev_on;
+  state_.relay_on = fwd_on || rev_on;
   state_.reverse = rev_on && !fwd_on;
   if (state_.running) {
     state_.elapsed_s =

@@ -2,7 +2,7 @@
 
 > 适用包：`rm_tool_manager`  
 > 适用分支：`screw_fix`  
-> 参考固件：`RelayBench.ino`（当前仅为台架测试版本，正式控制需按本文扩展）  
+> 正式固件：`esp32/esp32.ino`（由台架测试程序 `RelayBench.ino` 扩展而来）  
 > 范围：**仅螺丝刀工具**。QuickLink 快换及其余工具的控制保持不变。
 
 ---
@@ -173,8 +173,8 @@ EVT   <kind> <detail>
 ### 5.5 心跳与链路丢失
 
 - Jetson 驱动以约 5~8 Hz 发送 `PING`，ESP32 回复 `STATE`；
-- `RUNNING`（扭力未到位）期间链路丢失：ESP32 拉低 `GPIO27`，不送钉，只停转；
-- `TORQUE_LATCHED` 期间链路丢失：保持 `GPIO27` 高电平，避免误触发自动上钉；锁存链路故障，恢复后需 Jetson 显式 `STOP`/复位；
+- `RUNNING`（扭力未到位）期间链路丢失：ESP32 拉低 `GPIO27`，不送钉，只停转，并进入 `FAULT`（需要 `STOP` 复位）；
+- `TORQUE_LATCHED` 期间链路丢失：保持 `GPIO27` 高电平，避免误触发自动上钉；标记链路故障，主机命令恢复后清除该标记，状态仍保持 `TORQUE_LATCHED`，按正常流程等待 `NEXT`；
 - 若 USB 完全断电，ESP32 掉电，继电器由硬件下拉回到断开状态；因此硬件下拉和触点极性必须在台架上验证。
 
 ---
@@ -185,18 +185,20 @@ EVT   <kind> <detail>
 
 `/tool_manager/control`（`ToolControl.srv`）的 `screwdriver` 控制建议映射：
 
-- `action=next`：发送 `NEXT`（首颗双脉冲 / 扭力到位后拉低送钉），等待 ACK；
-- `action=rotate`：发送 `ROTATE`（持续高，开始转动），等待 ACK；
+- `action=next`：发送 `NEXT`，等待 ACK；随后 Jetson 在 `ToolManagerNode` 内部等待 `feed_to_rotate_delay_s`（默认 `1.0 s`），再自动发送 `ROTATE` 并返回；
+- `action=rotate`：仅作为底层调试动作，发送 `ROTATE`（持续高，开始转动），等待 ACK；
 - `action=stop`：发送 `STOP`，等待继电器断开确认；
 - `action=status`：查询 ESP32 状态；
-- `action=reverse`：不支持；
-- 编排层/调试台在 `next` ACK 后等待 `feed_to_rotate_delay_s`（默认 `1.0 s`），再发 `rotate`。
+- `action=start`：ESP32 后端下作为 `next` 的兼容别名；旧 Modbus 后端保持原 `start` 语义；
+- `action=reverse`：ESP32 后端不支持；旧 Modbus 后端保持原语义。
+
+`feed_to_rotate_delay_s` 完全由 Jetson 节点消费，ESP32 固件不内置该延时。
 
 ### 6.2 配置建议
 
 ```yaml
 screwdriver:
-  backend: "esp32_serial"
+  backend: "auto"                  # auto：mock 总线用旧模拟继电器，真实总线用 ESP32
   supports_reverse: false
   serial_port: "/dev/serial/by-id/usb-...-if00"
   baudrate: 115200
@@ -205,6 +207,7 @@ screwdriver:
   pulse_gap_ms: 100                # 双脉冲间隔
   heartbeat_hz: 8.0
   command_timeout_ms: 300
+  command_retries: 2
   link_timeout_ms: 500
 ```
 
@@ -225,14 +228,16 @@ screwdriver:
 ### 6.4 机械臂流程接口
 
 ```text
-1. 首孔：Jetson 发 NEXT → 等 feed_to_rotate_delay_s → 发 ROTATE → 机械臂下移打螺丝
+1. 首孔：Jetson 调 /tool_manager/control (screwdriver, next)
+         → 节点内部 NEXT → 等待 feed_to_rotate_delay_s → ROTATE → 返回
+         → 机械臂下移打螺丝
 2. 轮询 /tool_manager/state 直到 screwdriver_torque=true
 3. 机械臂上移，并移动到下一个孔上方
-4. Jetson 发 NEXT → 等 feed_to_rotate_delay_s → 发 ROTATE
+4. Jetson 再次调用 (screwdriver, next) → 上钉 → 等待 → ROTATE → 返回
 5. 重复 2~4；最后一颗完成后按安全位置 STOP / 上移
 ```
 
-`NEXT` 的发送时机是“机械臂已经移动到下一个孔上方”，而不是刚抬起时。
+`next` 的调用时机是“机械臂已经移动到下一个孔上方”，而不是刚抬起时。
 
 ### 6.5 快换挂载/卸载联动
 

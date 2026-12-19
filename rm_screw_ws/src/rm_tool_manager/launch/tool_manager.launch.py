@@ -16,7 +16,7 @@ def generate_launch_description():
             DeclareLaunchArgument("config_file", default_value=default_cfg),
             DeclareLaunchArgument("transport_mode", default_value="mock"),
             DeclareLaunchArgument("serial_port", default_value="/dev/ttyUSB0"),
-            DeclareLaunchArgument("controller_type", default_value="4"),
+            DeclareLaunchArgument("controller_type", default_value="-1"),
             DeclareLaunchArgument("heartbeat_hz", default_value="8.0"),
             Node(
                 package="rm_tool_manager",

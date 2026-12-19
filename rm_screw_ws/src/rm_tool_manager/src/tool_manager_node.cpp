@@ -1,5 +1,6 @@
 #include "rm_tool_manager/tool_manager_node.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <limits>
@@ -9,6 +10,7 @@
 
 #include <ament_index_cpp/get_package_share_directory.hpp>
 
+#include "rm_tool_manager/esp32_screwdriver_driver.hpp"
 #include "rm_tool_manager/mock_modbus_transport.hpp"
 #include "rm_tool_manager/rm_driver_modbus_transport.hpp"
 #include "rm_tool_manager/serial_rtu_transport.hpp"
@@ -117,7 +119,19 @@ void ToolManagerNode::init_node(std::shared_ptr<IModbusTransport> injected_trans
   quicklink_driver_ = std::make_unique<QuickLinkL2Driver>(bus_, cfg_.quicklink);
   suction_driver_ = std::make_unique<JodellEvs01Driver>(bus_, cfg_.suction);
   gripper_driver_ = std::make_unique<ChangingTekGripperDriver>(bus_, cfg_.gripper);
-  screwdriver_driver_ = std::make_unique<ScrewdriverRelayDriver>(bus_, cfg_.screwdriver);
+
+  std::string screwdriver_backend = cfg_.screwdriver.backend;
+  if (screwdriver_backend == "auto") {
+    screwdriver_backend =
+      (cfg_.bus.transport_mode == "mock") ? "modbus_relay" : "esp32_serial";
+  }
+  if (screwdriver_backend == "esp32_serial") {
+    screwdriver_driver_ = std::make_unique<Esp32ScrewdriverDriver>(cfg_.screwdriver);
+  } else if (screwdriver_backend == "modbus_relay") {
+    screwdriver_driver_ = std::make_unique<ScrewdriverRelayDriver>(bus_, cfg_.screwdriver);
+  } else {
+    throw std::runtime_error("Unsupported screwdriver backend: " + screwdriver_backend);
+  }
 
   suction_driver_->mark_offline();
   gripper_driver_->mark_offline();
@@ -279,6 +293,18 @@ std::string ToolManagerNode::handle_quicklink_action_locked(
       return "";
     }
 
+    // ESP32 由 USB 常供电，挂载前必须先确认继电器已断开，避免带着高电平接入新工具。
+    if (req.tool_profile == "screwdriver" && screwdriver_driver_->uses_external_link()) {
+      const auto pre_stop = screwdriver_driver_->stop();
+      if (!pre_stop.ok) {
+        fill_ql(
+          false,
+          "Mount aborted: screwdriver ESP32 STOP not confirmed before QuickLink lock (" +
+          pre_stop.message + ")");
+        return "";
+      }
+    }
+
     phase_ = ManagerPhase::SWITCHING;
 
     // 1. Lock and verify (including V1.1 0x0005 == 1 dual-sensor verification)
@@ -354,6 +380,14 @@ std::string ToolManagerNode::handle_quicklink_action_locked(
     } else if (active_tool_id_ == "screwdriver") {
       const auto s_res = screwdriver_driver_->stop();
       if (!s_res.ok) {
+        if (screwdriver_driver_->uses_external_link()) {
+          phase_ = ManagerPhase::MOUNTED;
+          publish_state_locked();
+          fill_ql(
+            false,
+            "ABORTED UNMOUNT: screwdriver ESP32 STOP not confirmed (" + s_res.message + ")");
+          return "";
+        }
         RCLCPP_WARN(
           this->get_logger(), "Screwdriver stop before power-off returned: %s",
           s_res.message.c_str());
@@ -612,11 +646,41 @@ void ToolManagerNode::handle_screwdriver_action_locked(
     return;
   }
 
+  // ESP32 backend: NEXT establishes the feed state, then the Jetson-controlled
+  // delay separates feeding from the independent ROTATE flag.
+  const auto feed_and_rotate = [&]() -> DriverResult {
+    const auto next_res = screwdriver_driver_->next_cycle();
+    if (!next_res.ok) {
+      return next_res;
+    }
+    const double delay_s = std::max(0.0, cfg_.screwdriver.feed_to_rotate_delay_s);
+    if (delay_s > 0.0) {
+      std::this_thread::sleep_for(std::chrono::duration<double>(delay_s));
+    }
+    const auto rotate_res = screwdriver_driver_->rotate();
+    if (!rotate_res.ok) {
+      return rotate_res;
+    }
+    return DriverResult::success("NEXT + ROTATE completed");
+  };
+
   DriverResult res;
-  if (req.action == "start") {
-    res = screwdriver_driver_->start(req.value, false);
+  if (req.action == "next") {
+    res = feed_and_rotate();
+  } else if (req.action == "rotate") {
+    res = screwdriver_driver_->rotate();
+  } else if (req.action == "start") {
+    if (screwdriver_driver_->uses_external_link()) {
+      res = feed_and_rotate();
+    } else {
+      res = screwdriver_driver_->start(req.value, false);
+    }
   } else if (req.action == "reverse") {
-    res = screwdriver_driver_->start(req.value, true);
+    if (screwdriver_driver_->uses_external_link()) {
+      res = DriverResult::failure("Reverse is not supported by the ESP32 screwdriver backend");
+    } else {
+      res = screwdriver_driver_->start(req.value, true);
+    }
   } else if (req.action == "stop") {
     res = screwdriver_driver_->stop();
   } else {
@@ -722,8 +786,12 @@ rm_screw_interfaces::msg::ToolSystemState ToolManagerNode::build_state_msg_locke
   msg.gripper_grasped =
     (state_valid_ && active_tool_id_ == "gripper_90d" && grp.online) ? grp.grasped : false;
 
-  msg.screwdriver_running =
-    (state_valid_ && active_tool_id_ == "screwdriver" && scr.online) ? scr.running : false;
+  const bool screwdriver_valid =
+    state_valid_ && active_tool_id_ == "screwdriver" && scr.online;
+  msg.screwdriver_running = screwdriver_valid ? scr.running : false;
+  msg.screwdriver_phase = screwdriver_valid ? scr.state_name : "OFFLINE";
+  msg.screwdriver_torque = screwdriver_valid ? scr.torque_reached : false;
+  msg.screwdriver_link_ok = screwdriver_valid ? scr.link_ok : false;
 
   msg.state_valid = state_valid_;
   return msg;

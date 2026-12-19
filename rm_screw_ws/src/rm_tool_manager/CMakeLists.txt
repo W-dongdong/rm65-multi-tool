@@ -23,6 +23,7 @@ add_library(rm_tool_manager_core SHARED
   src/mock_modbus_transport.cpp
   src/serial_rtu_transport.cpp
   src/rm_driver_modbus_transport.cpp
+  src/esp32_screwdriver_driver.cpp
   src/tool_drivers.cpp
   src/tool_manager_node.cpp
 )
@@ -67,7 +68,7 @@ install(DIRECTORY include/
   DESTINATION include
 )
 
-install(DIRECTORY config launch
+install(DIRECTORY config launch esp32
   DESTINATION share/${PROJECT_NAME}
 )
 
@@ -87,6 +88,9 @@ if(BUILD_TESTING)
   ament_add_gtest(test_full_workflow_sim test/test_full_workflow_sim.cpp)
   target_link_libraries(test_full_workflow_sim rm_tool_manager_core)
   ament_target_dependencies(test_full_workflow_sim rclcpp std_msgs rm_ros_interfaces rm_screw_interfaces)
+
+  ament_add_gtest(test_esp32_screwdriver test/test_esp32_screwdriver.cpp)
+  target_link_libraries(test_esp32_screwdriver rm_tool_manager_core)
 endif()
 
 ament_export_include_directories(include)

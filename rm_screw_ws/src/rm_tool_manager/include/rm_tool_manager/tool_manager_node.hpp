@@ -91,7 +91,7 @@ private:
   std::unique_ptr<QuickLinkL2Driver> quicklink_driver_;
   std::unique_ptr<JodellEvs01Driver> suction_driver_;
   std::unique_ptr<ChangingTekGripperDriver> gripper_driver_;
-  std::unique_ptr<ScrewdriverRelayDriver> screwdriver_driver_;
+  std::unique_ptr<IScrewdriverDriver> screwdriver_driver_;
 
   // Strict lock hierarchy: always acquire manager_mutex_ BEFORE ModbusRtuBus::bus_mutex_.
   mutable std::mutex manager_mutex_;

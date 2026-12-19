@@ -1422,16 +1422,12 @@
       <div class="section-box state-box is-off" id="card-screwdriver">
         <div class="section-head"><span><span class="led-dot" id="led-card-screwdriver"></span>电动螺丝刀</span></div>
         <div class="kv-box" style="margin-bottom:6px;">
-          <div class="kv-k">运行状态</div>
+          <div class="kv-k">阶段 / 扭力</div>
           <div class="kv-v" id="scr-val">OFF</div>
         </div>
-        <div class="row" style="margin-bottom:8px;">
-          <span class="sub">定时(s)</span>
-          <input type="number" id="scr-dur" min="0.1" max="6.0" step="0.1" value="2.0" style="width:60px">
-        </div>
-        <div class="row">
-          <button class="ok sm" onclick="toolCmd({target:'screwdriver', action:'start', value:num('scr-dur')})">正转</button>
-          <button class="warn sm" onclick="toolCmd({target:'screwdriver', action:'reverse', value:num('scr-dur')})">反转</button>
+        <div class="row" title="NEXT 上钉：首颗双脉冲 / 后续拉低送钉；Jetson 等待配置时间后自动发 ROTATE">
+          <button class="ok sm" onclick="toolCmd({target:'screwdriver', action:'next'})">上钉+转动</button>
+          <button class="sm" onclick="toolCmd({target:'screwdriver', action:'rotate'})">仅转动</button>
           <button class="danger sm" onclick="toolCmd({target:'screwdriver', action:'stop'})">停止</button>
         </div>
       </div>
@@ -2523,15 +2519,18 @@ function renderState(s) {
   setLed($('led-card-suction'), ts.suction_attached ? 'lit-ok' : '');
   setLitState($('card-gripper'), ts.gripper_grasped ? 'is-lit' : 'is-off');
   setLed($('led-card-gripper'), ts.gripper_grasped ? 'lit-ok' : '');
-  setLitState($('card-screwdriver'), ts.screwdriver_running ? 'is-lit-warn' : 'is-off');
-  setLed($('led-card-screwdriver'), ts.screwdriver_running ? 'lit-warn' : '');
+  const scrTorque = !!ts.screwdriver_torque;
+  const scrLink = !!ts.screwdriver_link_ok;
+  setLitState($('card-screwdriver'), (ts.screwdriver_running || scrTorque) ? 'is-lit-warn' : 'is-off');
+  setLed($('led-card-screwdriver'), (ts.screwdriver_running || scrTorque) ? 'lit-warn' : '');
   setLitState($('card-replay'), on.orchestrator ? 'is-lit-warn' : 'is-off');
   setLed($('led-card-replay'), on.orchestrator ? 'lit-warn' : '');
   $('ql-status').textContent = `锁紧: ${ts.quicklink_locked ? '已锁' : '未锁'} · 供电: ${ts.quicklink_power_on ? '24V ON' : 'OFF'} · ${ts.state_valid ? '在线' : '离线'}`;
   $('suc-val').textContent = ts.suction_vacuum_kpa === null ? '-- kPa' : `${fmt(ts.suction_vacuum_kpa, 1)} kPa (${ts.suction_attached ? '已吸附' : '空'})`;
   $('grp-val').textContent = ts.gripper_position === null ? '-- mm' : `${fmt(ts.gripper_position, 1)} mm (${ts.gripper_grasped ? '夹紧' : '自由'})`;
-  $('scr-val').textContent = ts.screwdriver_running ? 'RUNNING' : 'STOPPED';
-  $('scr-val').style.color = ts.screwdriver_running ? '#4ade80' : '#4f5f72';
+  const scrPhase = ts.screwdriver_phase || (ts.screwdriver_running ? 'RUNNING' : 'OFFLINE');
+  $('scr-val').textContent = `${scrPhase}${scrTorque ? ' · 扭力到位' : ''}${scrLink ? '' : ' · 链路离线'}`;
+  $('scr-val').style.color = ts.screwdriver_running ? '#4ade80' : (scrTorque ? '#fbbf24' : '#4f5f72');
 
   const procs = s.processes || {};
   lastProcesses = procs;

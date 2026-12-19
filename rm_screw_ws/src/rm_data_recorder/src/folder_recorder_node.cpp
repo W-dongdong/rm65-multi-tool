@@ -507,12 +507,16 @@ public:
             << msg->gripper_position << ','
             << (msg->gripper_grasped ? 1 : 0) << ','
             << (msg->screwdriver_running ? 1 : 0) << ','
+            << (msg->screwdriver_torque ? 1 : 0) << ','
+            << csv_escape(msg->screwdriver_phase) << ','
+            << (msg->screwdriver_link_ok ? 1 : 0) << ','
             << (msg->state_valid ? 1 : 0);
         writer_->enqueue_csv(
           "tool_state", "/tool_manager/state",
           "seq,recv_wall_ns,recv_mono_ns,header_stamp_ns,active_tool_id,quicklink_locked,"
           "quicklink_power_on,suction_vacuum_kpa,suction_attached,gripper_position,"
-          "gripper_grasped,screwdriver_running,state_valid",
+          "gripper_grasped,screwdriver_running,screwdriver_torque,screwdriver_phase,"
+          "screwdriver_link_ok,state_valid",
           oss.str(), wall_ns, mono_ns);
       });
 

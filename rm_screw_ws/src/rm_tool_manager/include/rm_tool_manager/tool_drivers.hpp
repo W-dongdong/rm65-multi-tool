@@ -132,27 +132,55 @@ private:
 struct ScrewdriverState
 {
   bool online{false};
+  bool link_ok{false};
   bool running{false};
   bool reverse{false};
+  bool relay_on{false};
+  bool torque_reached{false};
   double elapsed_s{0.0};
   double target_duration_s{0.0};
   std::string state_name{"OFFLINE"};
 };
 
-class ScrewdriverRelayDriver
+class IScrewdriverDriver
+{
+public:
+  virtual ~IScrewdriverDriver() = default;
+
+  // 旧 Modbus 继电器接口（mock/兼容后端使用）。
+  virtual DriverResult start(double duration_s, bool reverse = false) = 0;
+  // ESP32 串口后端：上钉标志 / 转动标志。
+  virtual DriverResult next_cycle() = 0;
+  virtual DriverResult rotate() = 0;
+  virtual DriverResult stop() = 0;
+  virtual DriverResult poll_status() = 0;
+
+  // Stops the relay if elapsed >= effective duration; returns true if watchdog triggered stop.
+  virtual bool check_watchdog(std::string * out_msg = nullptr) = 0;
+
+  virtual ScrewdriverState state() const = 0;
+  virtual void mark_offline() = 0;
+
+  // True when the driver has an independent link (ESP32 USB serial) whose
+  // relay state must be verified before QuickLink mount/unmount.
+  virtual bool uses_external_link() const { return false; }
+};
+
+class ScrewdriverRelayDriver : public IScrewdriverDriver
 {
 public:
   ScrewdriverRelayDriver(std::shared_ptr<ModbusRtuBus> bus, const ScrewdriverConfig & cfg);
 
-  DriverResult start(double duration_s, bool reverse = false);
-  DriverResult stop();
-  DriverResult poll_status();
+  DriverResult start(double duration_s, bool reverse = false) override;
+  DriverResult next_cycle() override;
+  DriverResult rotate() override;
+  DriverResult stop() override;
+  DriverResult poll_status() override;
 
-  // Stops the relay if elapsed >= effective duration; returns true if watchdog triggered stop.
-  bool check_watchdog(std::string * out_msg = nullptr);
+  bool check_watchdog(std::string * out_msg = nullptr) override;
 
-  ScrewdriverState state() const { return state_; }
-  void mark_offline();
+  ScrewdriverState state() const override { return state_; }
+  void mark_offline() override;
 
 private:
   std::shared_ptr<ModbusRtuBus> bus_;

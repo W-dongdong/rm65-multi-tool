@@ -78,10 +78,24 @@ gripper_90d:
   move_timeout_ms: 3000
 
 screwdriver:
-  slave_id: 4                          # TODO(register): verify relay module ID and coil map
+  # auto: mock 总线走旧 Modbus 模拟继电器；真实总线走 ESP32 USB 串口控制。
+  # 显式值：auto | esp32_serial | modbus_relay
+  backend: "auto"
+  serial_port: "/dev/ttyUSB0"          # 建议改为 /dev/serial/by-id/usb-...-if00
+  baudrate: 115200
+  feed_to_rotate_delay_s: 1.0          # Jetson 控制：上钉完成 -> ROTATE 的等待
+  pulse_on_ms: 35                      # 固件双脉冲参数（文档约定）
+  pulse_gap_ms: 100
+  command_timeout_ms: 300
+  command_retries: 2
+  link_timeout_ms: 500
+  heartbeat_hz: 8.0
+  supports_reverse: false              # ESP32 单继电器方案不做正反转
+
+  # 旧 Modbus 继电器后端字段，仅在 backend: modbus_relay（或 mock 测试）时使用
+  slave_id: 4
   coil_forward: 0x0000
   coil_reverse: 0x0001
-  supports_reverse: true
   coil_on_value: 1
-  max_run_duration_s: 6.0              # Hard software watchdog prevents stripped threads / stall overheat
+  max_run_duration_s: 6.0
   default_run_duration_s: 2.5

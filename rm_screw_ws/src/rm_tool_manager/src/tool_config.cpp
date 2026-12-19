@@ -163,6 +163,21 @@ ToolSystemConfig ToolSystemConfig::load_from_yaml(const std::string & yaml_path)
   }
 
   if (const auto d = root["screwdriver"]) {
+    cfg.screwdriver.backend = read_or<std::string>(d, "backend", cfg.screwdriver.backend);
+    cfg.screwdriver.serial_port = read_or<std::string>(d, "serial_port", cfg.screwdriver.serial_port);
+    cfg.screwdriver.baudrate = read_or<int>(d, "baudrate", cfg.screwdriver.baudrate);
+    cfg.screwdriver.feed_to_rotate_delay_s =
+      read_or<double>(d, "feed_to_rotate_delay_s", cfg.screwdriver.feed_to_rotate_delay_s);
+    cfg.screwdriver.pulse_on_ms = read_or<int>(d, "pulse_on_ms", cfg.screwdriver.pulse_on_ms);
+    cfg.screwdriver.pulse_gap_ms = read_or<int>(d, "pulse_gap_ms", cfg.screwdriver.pulse_gap_ms);
+    cfg.screwdriver.command_timeout_ms =
+      read_or<int>(d, "command_timeout_ms", cfg.screwdriver.command_timeout_ms);
+    cfg.screwdriver.command_retries =
+      read_or<int>(d, "command_retries", cfg.screwdriver.command_retries);
+    cfg.screwdriver.link_timeout_ms =
+      read_or<int>(d, "link_timeout_ms", cfg.screwdriver.link_timeout_ms);
+    cfg.screwdriver.heartbeat_hz = read_or<double>(d, "heartbeat_hz", cfg.screwdriver.heartbeat_hz);
+
     cfg.screwdriver.slave_id = read_u8(d, "slave_id", cfg.screwdriver.slave_id);
     cfg.screwdriver.coil_forward = read_u16(d, "coil_forward", cfg.screwdriver.coil_forward);
     cfg.screwdriver.coil_reverse = read_u16(d, "coil_reverse", cfg.screwdriver.coil_reverse);

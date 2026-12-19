@@ -268,6 +268,9 @@ class DebugUiRosBridge(Node):
             "gripper_position": None,
             "gripper_grasped": False,
             "screwdriver_running": False,
+            "screwdriver_phase": "OFFLINE",
+            "screwdriver_torque": False,
+            "screwdriver_link_ok": False,
             "state_valid": False,
         }
         self._recorder_status: Dict[str, Any] = {
@@ -437,6 +440,9 @@ class DebugUiRosBridge(Node):
                 "gripper_position": msg.gripper_position,
                 "gripper_grasped": bool(msg.gripper_grasped),
                 "screwdriver_running": bool(msg.screwdriver_running),
+                "screwdriver_phase": str(msg.screwdriver_phase),
+                "screwdriver_torque": bool(msg.screwdriver_torque),
+                "screwdriver_link_ok": bool(msg.screwdriver_link_ok),
                 "state_valid": bool(msg.state_valid),
             }
         self._track(
@@ -627,6 +633,9 @@ class DebugUiRosBridge(Node):
                     "gripper_position": resp.state.gripper_position,
                     "gripper_grasped": bool(resp.state.gripper_grasped),
                     "screwdriver_running": bool(resp.state.screwdriver_running),
+                    "screwdriver_phase": str(resp.state.screwdriver_phase),
+                    "screwdriver_torque": bool(resp.state.screwdriver_torque),
+                    "screwdriver_link_ok": bool(resp.state.screwdriver_link_ok),
                     "state_valid": bool(resp.state.state_valid),
                 },
             }

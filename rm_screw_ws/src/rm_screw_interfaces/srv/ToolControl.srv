@@ -6,7 +6,10 @@
 #   quicklink:   "mount" | "unmount" | "lock" | "unlock" | "power_on" | "power_off" | "status"
 #   suction:     "suck" | "release" | "stop" | "enable" | "status"
 #   gripper:     "move" | "open" | "close" | "enable" | "disable" | "status"
-#   screwdriver: "start" | "stop" | "reverse" | "status"
+#   screwdriver:
+#     ESP32 backend: "next" (feed then wait feed_to_rotate_delay + ROTATE) |
+#                    "rotate" (low-level ROTATE only) | "stop" | "status"
+#     legacy Modbus relay backend: "start" | "stop" | "reverse" | "status"
 string target
 string action
 string tool_profile

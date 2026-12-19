@@ -88,6 +88,19 @@ struct GripperConfig
 
 struct ScrewdriverConfig
 {
+  // "auto": mock 总线使用旧 Modbus 模拟继电器；真实总线使用 ESP32 串口。
+  std::string backend{"auto"};
+  std::string serial_port{"/dev/ttyUSB0"};
+  int baudrate{115200};
+  double feed_to_rotate_delay_s{1.0};
+  int pulse_on_ms{35};
+  int pulse_gap_ms{100};
+  int command_timeout_ms{300};
+  int command_retries{2};
+  int link_timeout_ms{500};
+  double heartbeat_hz{8.0};
+
+  // 旧 Modbus 继电器后端（仅 backend == "modbus_relay" 或 mock 使用）。
   uint8_t slave_id{4};
   uint16_t coil_forward{0x0000};
   uint16_t coil_reverse{0x0001};
