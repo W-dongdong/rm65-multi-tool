@@ -33,19 +33,23 @@ def main(args=None) -> None:
         "recordings_root",
         os.path.expanduser("~/Desktop/robot_arm/data_recording"),
     )
+    cfg_node.declare_parameter("robot_ip", "192.168.1.18")
+    cfg_node.declare_parameter("robot_port", 8080)
 
     host = str(cfg_node.get_parameter("host").value)
     port = int(cfg_node.get_parameter("port").value)
     ws_src = str(cfg_node.get_parameter("workspace_src_dir").value)
     traj_root = str(cfg_node.get_parameter("trajectories_root").value)
     rec_root = str(cfg_node.get_parameter("recordings_root").value)
+    robot_ip = str(cfg_node.get_parameter("robot_ip").value)
+    robot_port = int(cfg_node.get_parameter("robot_port").value)
     cfg_node.destroy_node()
 
-    pm = ProcessManager()
+    pm = ProcessManager(recordings_root=rec_root)
     atexit.register(pm.stop_all)
 
     yaml_store = YamlConfigStore(ws_src, traj_root, rec_root)
-    bridge = DebugUiRosBridge(pm, yaml_store)
+    bridge = DebugUiRosBridge(pm, yaml_store, robot_ip=robot_ip, robot_port=robot_port)
 
     index_html = Path(__file__).resolve().parent / "static" / "index.html"
     server = create_http_server(host, port, bridge, pm, yaml_store, index_html)
@@ -64,7 +68,7 @@ def main(args=None) -> None:
         pass
     finally:
         bridge.get_logger().info("Shutting down rm_debug_ui and managed subprocesses...")
-        server.shutdown()
+        bridge.safe_shutdown()
         server.server_close()
         pm.stop_all()
         exec_ros.shutdown()

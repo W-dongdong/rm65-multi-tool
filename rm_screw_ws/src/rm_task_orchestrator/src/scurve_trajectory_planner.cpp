@@ -1071,4 +1071,91 @@ bool SCurveTrajectoryPlanner::load_flat_trajectory_folder(
   return true;
 }
 
+
+std::vector<std::array<double, 6>> SCurveTrajectoryPlanner::resample_for_speed_scale(
+  const std::vector<TrajectorySample> & samples,
+  double dt_ctrl_s,
+  double speed_scale)
+{
+  if (samples.empty()) {
+    return {};
+  }
+  if (samples.size() == 1) {
+    return {samples[0].q};
+  }
+
+  const double scale = std::clamp(speed_scale, 0.05, 1.0);
+  const double dt_ctrl = (dt_ctrl_s > 1e-4) ? dt_ctrl_s : 0.02;
+
+  std::vector<double> ts(samples.size(), 0.0);
+  bool monotonic = true;
+  for (std::size_t i = 0; i < samples.size(); ++i) {
+    ts[i] = samples[i].t_s;
+    if (i > 0 && ts[i] <= ts[i - 1] + 1e-9) {
+      monotonic = false;
+    }
+  }
+  if (!monotonic || ts.back() <= ts.front() + 1e-6) {
+    for (std::size_t i = 0; i < samples.size(); ++i) {
+      ts[i] = static_cast<double>(i) * dt_ctrl;
+    }
+  }
+
+  const double t0 = ts.front();
+  const double t_orig = ts.back() - t0;
+  const double avg_dt = t_orig / static_cast<double>(samples.size() - 1);
+  if (t_orig <= 1e-9 || (scale >= 0.9999 && std::abs(avg_dt - dt_ctrl) < 1e-4)) {
+    std::vector<std::array<double, 6>> exact;
+    exact.reserve(samples.size());
+    for (const auto & s : samples) {
+      exact.push_back(s.q);
+    }
+    return exact;
+  }
+
+  const double t_scaled = t_orig / scale;
+  const int n_steps = std::max(1, static_cast<int>(std::ceil(t_scaled / dt_ctrl - 1e-9)));
+  std::vector<std::array<double, 6>> out;
+  out.reserve(static_cast<std::size_t>(n_steps + 1));
+
+  std::size_t seg = 0;
+  for (int k = 0; k <= n_steps; ++k) {
+    const double t_src =
+      (k == n_steps)
+        ? ts.back()
+        : std::min(t0 + static_cast<double>(k) * dt_ctrl * scale, ts.back());
+    while (seg + 1 < samples.size() - 1 && ts[seg + 1] < t_src) {
+      ++seg;
+    }
+    const double h = ts[seg + 1] - ts[seg];
+    const double u = (h > 1e-12) ? std::clamp((t_src - ts[seg]) / h, 0.0, 1.0) : 0.0;
+    const double u2 = u * u;
+    const double u3 = u2 * u;
+    const double h00 = 2.0 * u3 - 3.0 * u2 + 1.0;
+    const double h10 = u3 - 2.0 * u2 + u;
+    const double h01 = -2.0 * u3 + 3.0 * u2;
+    const double h11 = u3 - u2;
+
+    std::array<double, 6> q_interp{};
+    for (std::size_t j = 0; j < 6; ++j) {
+      const double qa = samples[seg].q[j];
+      const double qb = samples[seg + 1].q[j];
+      const double qad = samples[seg].qd[j];
+      const double qbd = samples[seg + 1].qd[j];
+      if (std::isfinite(qad) && std::isfinite(qbd) && (std::abs(qad) + std::abs(qbd) > 1e-9)) {
+        const double qh = h00 * qa + h10 * h * qad + h01 * qb + h11 * h * qbd;
+        const double lo = std::min(qa, qb) - 1e-4;
+        const double hi = std::max(qa, qb) + 1e-4;
+        q_interp[j] = std::clamp(qh, lo, hi);
+      } else {
+        q_interp[j] = qa + (qb - qa) * u;
+      }
+    }
+    out.push_back(q_interp);
+  }
+  out.front() = samples.front().q;
+  out.back() = samples.back().q;
+  return out;
+}
+
 }  // namespace rm_task_orchestrator

@@ -45,22 +45,423 @@
   }
   .brand { font-weight: 700; font-size: 15px; letter-spacing: 0.3px; }
   .badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  @keyframes pulse-danger {
+    0%, 100% { box-shadow: 0 0 8px rgba(239,68,68,0.45); }
+    50% { box-shadow: 0 0 18px rgba(239,68,68,0.9); }
+  }
   .badge {
     display: inline-flex;
     align-items: center;
     gap: 5px;
     padding: 3px 9px;
     border-radius: 999px;
-    background: var(--panel-2);
-    border: 1px solid var(--border);
+    background: #0c1118;
+    border: 1px solid #1e2936;
     font-size: 12px;
+    color: #4f5f72;
+    opacity: 0.68;
+    transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, box-shadow 0.18s ease, opacity 0.18s ease;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #263241;
+    box-shadow: none;
+    transition: background 0.18s ease, box-shadow 0.18s ease;
+    flex-shrink: 0;
+  }
+  .badge.on {
+    color: #ecfdf5;
+    background: rgba(22,163,74,0.18);
+    border-color: rgba(34,197,94,0.75);
+    box-shadow: 0 0 10px rgba(34,197,94,0.28);
+    opacity: 1;
+    font-weight: 600;
+  }
+  .badge.on .dot {
+    background: #4ade80;
+    box-shadow: 0 0 8px #22c55e, 0 0 14px rgba(34,197,94,0.8);
+  }
+  .badge.warn {
+    color: #fef3c7;
+    background: rgba(245,158,11,0.18);
+    border-color: rgba(245,158,11,0.78);
+    box-shadow: 0 0 10px rgba(245,158,11,0.28);
+    opacity: 1;
+    font-weight: 600;
+  }
+  .badge.warn .dot {
+    background: #fbbf24;
+    box-shadow: 0 0 8px #f59e0b, 0 0 14px rgba(245,158,11,0.75);
+  }
+  .badge.danger {
+    color: #fee2e2;
+    border-color: rgba(239,68,68,0.88);
+    background: rgba(153,27,27,0.52);
+    animation: pulse-danger 1.15s ease-in-out infinite;
+    opacity: 1;
+    font-weight: 700;
+  }
+  .badge.danger .dot {
+    background: #f87171;
+    box-shadow: 0 0 9px #ef4444, 0 0 16px rgba(239,68,68,0.85);
+  }
+  .led-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #2a3646;
+    box-shadow: none;
+    margin-right: 5px;
+    vertical-align: middle;
+    flex-shrink: 0;
+    transition: background 0.16s ease, box-shadow 0.16s ease;
+  }
+  .led-dot.lit-ok { background: #4ade80; box-shadow: 0 0 7px #22c55e, 0 0 13px rgba(34,197,94,0.8); }
+  .led-dot.lit-blue { background: #60a5fa; box-shadow: 0 0 7px #3b82f6, 0 0 13px rgba(59,130,246,0.8); }
+  .led-dot.lit-warn { background: #fbbf24; box-shadow: 0 0 7px #f59e0b, 0 0 13px rgba(245,158,11,0.8); }
+  .led-dot.lit-danger { background: #f87171; box-shadow: 0 0 8px #ef4444, 0 0 15px rgba(239,68,68,0.85); }
+  .mini-led {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-family: var(--mono);
+    background: #0d1219;
+    border: 1px solid #202c3a;
+    color: #4b5c70;
+    opacity: 0.7;
+    transition: all 0.16s ease;
+  }
+  .mini-led .led-dot { width: 6px; height: 6px; margin-right: 0; }
+  .mini-led.is-lit {
+    opacity: 1;
+    color: #dcfce7;
+    background: rgba(22,163,74,0.2);
+    border-color: rgba(74,222,128,0.75);
+    box-shadow: 0 0 9px rgba(34,197,94,0.3);
+    font-weight: 600;
+  }
+  .mini-led.is-lit-blue {
+    opacity: 1;
+    color: #dbeafe;
+    background: rgba(37,99,235,0.24);
+    border-color: rgba(96,165,250,0.78);
+    box-shadow: 0 0 9px rgba(59,130,246,0.32);
+    font-weight: 600;
+  }
+  .mini-led.is-lit-warn {
+    opacity: 1;
+    color: #fef3c7;
+    background: rgba(217,119,6,0.24);
+    border-color: rgba(251,191,36,0.78);
+    box-shadow: 0 0 9px rgba(245,158,11,0.32);
+    font-weight: 600;
+  }
+  .btn-state-off {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: #121922;
+    border-color: #283544;
+    color: #64748b;
+    box-shadow: none;
+    transition: all 0.16s ease;
+  }
+  .btn-state-off:hover { background: #1a2431; color: #94a3b8; border-color: #3b4b5f; }
+  .btn-state-lit {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: linear-gradient(180deg, #16a34a, #15803d);
+    border-color: #4ade80;
+    color: #f0fdf4;
+    font-weight: 700;
+    box-shadow: 0 0 14px rgba(34,197,94,0.45);
+    transition: all 0.16s ease;
+  }
+  .btn-state-lit:hover { background: linear-gradient(180deg, #22c55e, #16a34a); }
+  .btn-state-lit-blue {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: linear-gradient(180deg, #2563eb, #1d4ed8);
+    border-color: #60a5fa;
+    color: #eff6ff;
+    font-weight: 700;
+    box-shadow: 0 0 14px rgba(59,130,246,0.45);
+    transition: all 0.16s ease;
+  }
+  .state-box {
+    transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, opacity 0.18s ease;
+  }
+  .is-off {
+    background: #10161e !important;
+    border-color: #202b38 !important;
+    box-shadow: none !important;
+    opacity: 0.66;
+  }
+  .is-off .proc-name,
+  .is-off .sw-row-lbl > span:first-child,
+  .is-off .section-head > span:first-child { color: #6b7d93; }
+  .is-off .role-tag { opacity: 0.45; filter: saturate(0.35); }
+  .is-lit {
+    background: rgba(20,52,36,0.42) !important;
+    border-color: rgba(74,222,128,0.72) !important;
+    border-left: 3px solid #22c55e !important;
+    box-shadow: 0 0 12px rgba(34,197,94,0.20), inset 0 0 20px rgba(34,197,94,0.07) !important;
+    opacity: 1 !important;
+  }
+  .is-lit-blue {
+    background: rgba(22,43,78,0.52) !important;
+    border-color: rgba(96,165,250,0.76) !important;
+    border-left: 3px solid #3b82f6 !important;
+    box-shadow: 0 0 12px rgba(59,130,246,0.24), inset 0 0 20px rgba(59,130,246,0.08) !important;
+    opacity: 1 !important;
+  }
+  .is-lit-warn {
+    background: rgba(66,44,12,0.48) !important;
+    border-color: rgba(251,191,36,0.76) !important;
+    border-left: 3px solid #f59e0b !important;
+    box-shadow: 0 0 12px rgba(245,158,11,0.24), inset 0 0 20px rgba(245,158,11,0.08) !important;
+    opacity: 1 !important;
+  }
+  .is-lit-danger {
+    background: rgba(88,20,24,0.55) !important;
+    border-color: rgba(248,113,113,0.85) !important;
+    border-left: 3px solid #ef4444 !important;
+    animation: pulse-danger 1.2s ease-in-out infinite;
+    opacity: 1 !important;
+  }
+  .sm-bar-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-family: var(--mono);
+    transition: opacity 0.12s ease, color 0.12s ease;
+  }
+  .sm-bar-row.is-off { background: transparent !important; border: none !important; opacity: 0.45; color: #4b5c70; }
+  .sm-bar-row.is-lit {
+    background: transparent !important;
+    border: none !important;
+    border-left: none !important;
+    box-shadow: none !important;
+    opacity: 1;
+    color: #7dd3fc;
+    font-weight: 700;
+  }
+  .sm-bar-row.is-lit .bar-fill { box-shadow: 0 0 8px rgba(59,130,246,0.85); background: #60a5fa; }
+  .sm-bar-row.is-lit .bar-track { border-color: rgba(96,165,250,0.55); }
+  .role-tag {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 10.5px;
+    font-weight: 600;
+    margin-left: 5px;
+    vertical-align: middle;
+  }
+  .role-ro { background: rgba(34,197,94,0.14); color: #86efac; border: 1px solid rgba(34,197,94,0.35); }
+  .role-base { background: rgba(59,130,246,0.16); color: #93c5fd; border: 1px solid rgba(59,130,246,0.4); }
+  .role-act { background: rgba(245,158,11,0.16); color: #fcd34d; border: 1px solid rgba(245,158,11,0.45); }
+  .role-mot { background: rgba(239,68,68,0.16); color: #fca5a5; border: 1px solid rgba(239,68,68,0.45); }
+  .topic-hint { font-family: var(--mono); font-size: 10.5px; color: #64748b; }
+  .st-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  .st-dot { width: 7px; height: 7px; border-radius: 50%; background: #4b5563; }
+  .st-active { color: #86efac; border-color: rgba(34,197,94,0.4); background: rgba(34,197,94,0.1); }
+  .st-active .st-dot { background: #22c55e; box-shadow: 0 0 5px #22c55e; }
+  .st-idle { color: #fde68a; border-color: rgba(245,158,11,0.4); background: rgba(245,158,11,0.1); }
+  .st-idle .st-dot { background: #f59e0b; }
+  .st-offline { color: #4f5f72; background: #0c1118; border-color: #1e2936; opacity: 0.72; }
+  .st-alert { color: #fecaca; border-color: rgba(239,68,68,0.75); background: rgba(153,27,27,0.45); font-weight: 700; box-shadow: 0 0 8px rgba(239,68,68,0.35); }
+  .st-alert .st-dot { background: #ef4444; box-shadow: 0 0 7px #ef4444; }
+  tr.row-alert { background: rgba(127,29,29,0.28); }
+  tr.row-active { opacity: 1; background: rgba(22,163,74,0.06); }
+  tr.row-offline { opacity: 0.45; }
+  .table-scroll { max-height: 290px; overflow: auto; }
+  .viz-wrap {
+    display: grid;
+    grid-template-columns: minmax(460px, 1.32fr) minmax(380px, 1fr);
+    gap: 12px;
+    align-items: start;
+  }
+  @media (max-width: 1080px) { .viz-wrap { grid-template-columns: 1fr; } }
+  .canvas-box {
+    position: relative;
+    background: #0a1017;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    overflow: hidden;
+    height: 500px;
+  }
+  .viz-side-tabs {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 2px;
+  }
+  .viz-side-tabs button.active {
+    background: #1e3a5f;
+    border-color: #3b82f6;
+    color: #e0f2fe;
+  }
+  .viz-side-pane { display: none; flex-direction: column; gap: 8px; }
+  .viz-side-pane.active { display: flex; }
+  .teach-table-wrap { max-height: 175px; overflow-y: auto; overflow-x: auto; margin-bottom: 6px; }
+  /* Live-state toggle switches (reflect actual backend/ROS2 node state) */
+  .sw-ctl {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    user-select: none;
+    font-size: 11px;
+    font-family: var(--mono);
     color: var(--muted);
   }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: #4b5563; }
-  .badge.on { color: var(--text); border-color: rgba(34,197,94,0.45); }
-  .badge.on .dot { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
-  .badge.warn { color: #fde68a; border-color: rgba(245,158,11,0.5); }
-  .badge.warn .dot { background: var(--warn); }
+  .sw-ctl input { position: absolute; opacity: 0; width: 0; height: 0; pointer-events: none; }
+  .sw-track {
+    position: relative;
+    display: inline-block;
+    width: 40px;
+    height: 21px;
+    border-radius: 999px;
+    background: #101720;
+    border: 1px solid #273342;
+    transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+    flex-shrink: 0;
+  }
+  .sw-thumb {
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: #475569;
+    transition: transform 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.55);
+  }
+  .sw-ctl input:checked + .sw-track { background: #16a34a; border-color: #4ade80; box-shadow: 0 0 11px rgba(34,197,94,0.5); }
+  .sw-ctl.sw-warn input:checked + .sw-track { background: #d97706; border-color: #fbbf24; box-shadow: 0 0 11px rgba(245,158,11,0.5); }
+  .sw-ctl.sw-blue input:checked + .sw-track { background: #2563eb; border-color: #60a5fa; box-shadow: 0 0 11px rgba(59,130,246,0.5); }
+  .sw-ctl input:checked + .sw-track .sw-thumb { transform: translateX(19px); background: #ffffff; box-shadow: 0 0 6px rgba(255,255,255,0.8); }
+  .sw-ctl input:disabled + .sw-track { opacity: 0.35; cursor: not-allowed; }
+  .sw-ctl.sw-busy { opacity: 0.65; pointer-events: none; }
+  .sw-state { min-width: 14px; font-weight: 700; color: #4b5c70; transition: color 0.16s ease; }
+  .sw-ctl input:checked ~ .sw-state { color: #86efac; text-shadow: 0 0 6px rgba(34,197,94,0.55); }
+  .sw-ctl.sw-warn input:checked ~ .sw-state { color: #fcd34d; text-shadow: 0 0 6px rgba(245,158,11,0.55); }
+  .sw-ctl.sw-blue input:checked ~ .sw-state { color: #93c5fd; text-shadow: 0 0 6px rgba(59,130,246,0.55); }
+  .sw-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 7px;
+    margin-bottom: 5px;
+    border-radius: 6px;
+    background: rgba(15,23,42,0.52);
+    border: 1px solid rgba(51,65,85,0.58);
+  }
+  .sw-row-lbl { display: flex; flex-direction: column; gap: 1px; font-size: 12px; font-weight: 600; color: #e2e8f0; }
+  .sw-row-sub { font-size: 10.5px; font-weight: 400; color: var(--muted); font-family: var(--mono); }
+  .traj-file-list { display: flex; flex-direction: column; gap: 5px; max-height: 360px; overflow-y: auto; }
+  .traj-file-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 9px;
+    border-radius: 6px;
+    background: rgba(15,23,42,0.62);
+    border: 1px solid rgba(51,65,85,0.7);
+    cursor: pointer;
+    user-select: none;
+    transition: border-color 0.14s ease, background 0.14s ease;
+  }
+  .traj-file-item:hover { background: rgba(30,58,95,0.45); border-color: #3b82f6; }
+  .traj-file-name { font-size: 12px; font-weight: 600; color: #e2e8f0; font-family: var(--mono); word-break: break-all; }
+  .traj-file-meta { font-size: 10.5px; color: var(--muted); font-family: var(--mono); }
+  .file-badge-ok { color: #4ade80; font-size: 10.5px; font-family: var(--mono); }
+  .file-badge-warn { color: #fbbf24; font-size: 10.5px; font-family: var(--mono); }
+  .canvas-overlay-top {
+    position: absolute;
+    left: 10px;
+    top: 8px;
+    font-size: 11px;
+    font-family: var(--mono);
+    color: #cbd5e1;
+    background: rgba(10,16,23,0.78);
+    padding: 3px 8px;
+    border-radius: 4px;
+    pointer-events: none;
+  }
+  #arm-3d-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+  }
+  #arm-3d-canvas:active { cursor: grabbing; }
+  .canvas-overlay {
+    position: absolute;
+    left: 10px;
+    bottom: 8px;
+    font-size: 11px;
+    font-family: var(--mono);
+    color: #94a3b8;
+    background: rgba(10,16,23,0.75);
+    padding: 3px 8px;
+    border-radius: 4px;
+    pointer-events: none;
+  }
+  .viz-legend {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .leg-real { color: #60a5fa; font-weight: 600; }
+  .leg-ghost { color: #fbbf24; font-weight: 600; }
+  .leg-path { color: #38bdf8; }
+  .err-ok { color: #4ade80; font-weight: 700; }
+  .err-warn { color: #fbbf24; font-weight: 700; }
+  .err-bad { color: #f87171; font-weight: 700; }
+  .j-slider-row {
+    display: grid;
+    grid-template-columns: 26px 1fr 56px;
+    gap: 6px;
+    align-items: center;
+    margin-bottom: 3px;
+    font-size: 11px;
+    font-family: var(--mono);
+  }
+  .j-slider-row input[type="range"] { min-width: 0; }
+  .kv-line {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11.5px;
+    font-family: var(--mono);
+    padding: 2px 0;
+    border-bottom: 1px dashed rgba(46,59,72,0.55);
+  }
+  .kv-line:last-child { border-bottom: none; }
+  .kv-line .k { color: var(--muted); font-family: inherit; }
   .estop-btn {
     padding: 8px 18px;
     border: none;
@@ -188,7 +589,10 @@
   }
   .kv-k { font-size: 10.5px; color: var(--muted); }
   .kv-v { font-size: 13px; font-weight: 700; color: var(--text); }
-  .kv-v.nan { color: #64748b; font-weight: 400; }
+  .kv-box.is-off { background: #0c1118 !important; border-color: #1c2632 !important; opacity: 0.55; }
+  .kv-box.is-lit { background: #12202d !important; border-color: rgba(96,165,250,0.52) !important; box-shadow: inset 0 0 10px rgba(59,130,246,0.12) !important; opacity: 1; }
+  .kv-box.is-lit .kv-v { color: #e0f2fe; }
+  .kv-v.nan { color: #475569; font-weight: 400; }
   .bar-track {
     position: relative;
     height: 10px;
@@ -298,6 +702,8 @@
     <span class="badge" id="b-orch"><span class="dot"></span>轨迹规划</span>
     <span class="badge" id="b-rec"><span class="dot"></span>数据录制</span>
     <span class="badge" id="b-sm"><span class="dot"></span>SpaceMouse</span>
+    <button class="sm btn-state-off" id="btn-connect-sm" onclick="toggleSpacenavConnect()" title="一键连接/断开 SpaceMouse 只读输入驱动（不启动机械臂运动控制）"><span class="led-dot" id="led-btn-connect-sm"></span>连接 SpaceMouse</button>
+    <span class="badge" id="b-motion"><span class="dot"></span>运动话题: 静默</span>
     <span class="badge" id="b-active-tool">工具: --</span>
     <span class="badge" id="b-disk">磁盘: --</span>
   </div>
@@ -307,15 +713,333 @@
 <div class="toast" id="toast"></div>
 
 <div class="container">
+  <!-- Panel 0: Real-time 3D Arm + Ghost Future Pose Visualizer -->
+  <div class="card span-12">
+    <div class="card-title">
+      <div class="row">
+        <span>3D 实时机械臂与未来姿态虚影预览</span>
+        <span class="role-tag role-base">RM65-6FB 正/逆运动学核验 · 仅可视化零指令</span>
+        <span class="viz-legend">
+          <span class="leg-real">■ 实体=当前实机</span>
+          <span class="leg-ghost">┄ 虚影=规划机械臂与轨迹</span>
+          <span class="leg-path">● 蓝=检查点 / 红=终点</span>
+        </span>
+      </div>
+      <div class="row">
+        <button class="sm" onclick="setCameraView('iso')">等轴 3D</button>
+        <button class="sm" onclick="setCameraView('xy')">俯视 XY</button>
+        <button class="sm" onclick="setCameraView('xz')">前视 XZ</button>
+        <button class="sm" onclick="setCameraView('yz')">侧视 YZ</button>
+        <button class="sm" onclick="setCameraView('iso')">重置视角</button>
+        <label style="font-size:11.5px;color:var(--muted)"><input type="checkbox" id="vz-safe-plane" checked onchange="render3dArm()"> 安全高度面</label>
+        <label style="font-size:11.5px;color:var(--muted)"><input type="checkbox" id="vz-axes" checked onchange="render3dArm()"> 坐标系轴</label>
+        <label style="font-size:11.5px;color:var(--muted)"><input type="checkbox" id="vz-tcp" checked onchange="render3dArm()"> 工具偏置</label>
+      </div>
+    </div>
+
+    <div class="viz-wrap">
+      <div class="canvas-box">
+        <canvas id="arm-3d-canvas"></canvas>
+        <div class="canvas-overlay-top" id="vz-fk-mini">FK偏差: -- | 虚影轨迹: 等待标点</div>
+        <div class="canvas-overlay" id="vz-cam-hud">拖拽旋转 · 滚轮缩放 | 模型: rm_65_6fb.urdf (d6=161mm)</div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <div class="viz-side-tabs">
+          <button class="sm active" id="stab-btn-teach" onclick="switchSideTab('teach')">✋ 人手标定</button>
+          <button class="sm" id="stab-btn-files" onclick="switchSideTab('files')">📁 轨迹文件</button>
+          <button class="sm" id="stab-btn-fk" onclick="switchSideTab('fk')">⚙ FK / 试算</button>
+        </div>
+
+        <!-- Side Tab 1 (default): Manual Checkpoint Teaching directly beside the 3D arm -->
+        <div class="viz-side-pane active" id="stab-teach">
+          <div class="section-box state-box is-off" id="teach-section-box">
+            <div class="section-head">
+              <span>人手标定会话（顺序标点 + 终点锁定）</span>
+              <span class="mini-led" id="teach-status-badge"><span class="led-dot"></span>未开启</span>
+            </div>
+            <div class="row" style="margin-bottom:6px;">
+              <input id="teach-session" placeholder="会话名 (例: hole_calib_01)" style="flex:1;min-width:120px;">
+              <label class="sw-ctl" title="开启/关闭人手标定模式；关闭时自动终止拖动与 SpaceMouse 并清理缓存">
+                <input type="checkbox" id="sw-teach-session" onchange="onTeachSessionToggle(this.checked)">
+                <span class="sw-track"><span class="sw-thumb"></span></span>
+                <span class="sw-state" id="sw-lbl-teach-session">关</span>
+              </label>
+            </div>
+            <div class="sw-row state-box is-off" id="row-teach-drag">
+              <div class="sw-row-lbl">
+                <span><span class="led-dot" id="led-teach-drag"></span>人手拖动机械臂</span>
+                <span class="sw-row-sub" id="sub-teach-drag">已锁臂</span>
+              </div>
+              <div class="row" style="gap:6px;">
+                <select id="teach-drag-mode" style="min-width:120px;font-size:11px;">
+                  <option value="multi_6d" selected>六维力位姿+奇异墙</option>
+                  <option value="multi_pos">六维力纯平移+奇异墙</option>
+                  <option value="current_loop">电流环全自由</option>
+                </select>
+                <label class="sw-ctl sw-warn" title="切换开启/关闭人手拖动示教">
+                  <input type="checkbox" id="sw-teach-drag" disabled onchange="onTeachDragToggle(this.checked)">
+                  <span class="sw-track"><span class="sw-thumb"></span></span>
+                  <span class="sw-state" id="sw-lbl-teach-drag">关</span>
+                </label>
+              </div>
+            </div>
+            <div class="sw-row state-box is-off" id="row-teach-sm">
+              <div class="sw-row-lbl">
+                <span><span class="led-dot" id="led-teach-sm"></span>SpaceMouse 节点</span>
+                <span class="sw-row-sub" id="sub-teach-sm">未运行</span>
+              </div>
+              <label class="sw-ctl sw-blue" title="反映 spacemouse 节点实际状态；关闭时终止节点并清理缓存">
+                <input type="checkbox" id="sw-teach-sm" disabled onchange="onTeachSmToggle(this.checked)">
+                <span class="sw-track"><span class="sw-thumb"></span></span>
+                <span class="sw-state" id="sw-lbl-teach-sm">关</span>
+              </label>
+            </div>
+            <div class="row" style="margin-bottom:6px;flex-wrap:wrap;gap:5px;">
+              <select id="teach-motion">
+                <option value="joint_scurve">joint_scurve</option>
+                <option value="linear_scurve">linear_scurve</option>
+              </select>
+              <input id="teach-note" placeholder="备注(none)" value="none" style="width:82px;">
+              <button class="primary sm" id="btn-teach-cp" onclick="teachAddCheckpoint()" disabled>＋ 标定检查点</button>
+              <button class="warn sm" id="btn-teach-end" onclick="teachSetEndpoint()" disabled>◎ 标定终点</button>
+              <button class="danger sm" id="btn-teach-del-end" onclick="teachDeleteEndpoint()" disabled>删除终点</button>
+            </div>
+            <div id="teach-lock-banner" style="display:none;margin-bottom:6px;padding:5px 8px;border-radius:6px;background:rgba(245,158,11,0.16);border:1px solid rgba(245,158,11,0.45);color:#fcd34d;font-size:11.5px;">
+              🔒 已标定终点，除非先点击「删除终点」，否则禁止继续标点
+            </div>
+            <div class="row state-box is-off" id="teach-loop-bar" style="margin-bottom:6px;justify-content:space-between;flex-wrap:wrap;gap:5px;padding:4px 6px;border-radius:6px;background:rgba(15,23,42,0.55);border:1px solid rgba(51,65,85,0.6);">
+              <label style="font-size:11.5px;color:#fcd34d;cursor:pointer;">
+                <input type="checkbox" id="teach-loop-chk" checked onchange="onTeachLoopToggle()"> ⚡ 虚影快速循环预演
+              </label>
+              <div class="row" style="gap:5px;">
+                <select id="teach-loop-spd" onchange="onTeachLoopSpeed()" style="font-size:11px;">
+                  <option value="1">1x</option>
+                  <option value="2" selected>2x 快</option>
+                  <option value="3">3x 极快</option>
+                </select>
+                <button class="sm" id="btn-teach-resume-loop" style="display:none;" onclick="resumeTeachLoop()">▶ 恢复循环</button>
+              </div>
+              <div class="sub" id="teach-loop-status" style="width:100%;font-family:var(--mono);font-size:10.5px;">标定检查点或终点后，虚影臂将沿规划虚影轨迹快速循环</div>
+            </div>
+            <div class="teach-table-wrap">
+              <table style="font-size:11px;">
+                <thead><tr><th>序号/名</th><th>XYZ (mm)</th><th>插值</th><th>操作</th></tr></thead>
+                <tbody id="teach-wp-tbody">
+                  <tr><td colspan="4" style="text-align:center;color:var(--muted);padding:8px;">请先开启「人手标定」后按顺序标定检查点与终点</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:5px;">
+              <span class="sub" id="teach-count-lbl">检查点: 0 | 终点: 未标定</span>
+              <div class="row" style="gap:5px;">
+                <span class="sub" id="teach-saved-dir"></span>
+                <button class="ok sm" id="btn-teach-save" onclick="teachSaveWaypoints()" disabled>💾 保存点位</button>
+                <button class="sm" id="btn-teach-clear" onclick="teachClearAll()" disabled>清空</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Side Tab 2: Trajectory File Browser & Double-Click Detail View -->
+        <div class="viz-side-pane" id="stab-files">
+          <div class="section-box" id="files-list-view">
+            <div class="section-head">
+              <span>已保存轨迹文件（双击打开预览）</span>
+              <span class="sub" id="files-count-lbl">0 个文件</span>
+            </div>
+            <div class="traj-file-list" id="files-list-body">
+              <div class="sub" style="text-align:center;padding:12px;">暂无轨迹文件，请在「人手标定」保存点位</div>
+            </div>
+          </div>
+
+          <div class="section-box" id="files-detail-view" style="display:none;">
+            <div class="row" style="justify-content:space-between;margin-bottom:6px;gap:6px;">
+              <button class="sm" onclick="closeTrajectoryFile()">← 返回全部轨迹</button>
+              <span class="traj-file-name" id="fd-name" style="color:#93c5fd;">--</span>
+            </div>
+            <div id="fd-metrics" class="sub" style="margin-bottom:6px;padding:5px 7px;border-radius:6px;background:rgba(15,23,42,0.55);border:1px solid rgba(51,65,85,0.6);font-family:var(--mono);line-height:1.45;">--</div>
+            <div id="fd-plan-bar" style="display:none;margin-bottom:6px;">
+              <button class="warn sm" style="width:100%;" onclick="planOpenedTrajectory()">⚡ 立即计算 S 曲线规划 CSV</button>
+            </div>
+            <div class="row" id="file-loop-bar" style="margin-bottom:6px;justify-content:space-between;flex-wrap:wrap;gap:5px;padding:4px 6px;border-radius:6px;background:rgba(15,23,42,0.55);border:1px solid rgba(51,65,85,0.6);">
+              <label style="font-size:11.5px;color:#fcd34d;cursor:pointer;">
+                <input type="checkbox" id="fd-loop-chk" checked onchange="onFileLoopToggle()"> ⚡ 虚影轨迹循环
+              </label>
+              <div class="row" style="gap:5px;">
+                <select id="fd-loop-spd" onchange="onFileLoopSpeed()" style="font-size:11px;">
+                  <option value="1">1x</option>
+                  <option value="2" selected>2x 快</option>
+                  <option value="3">3x 极快</option>
+                </select>
+                <span class="sub" id="fd-frame-lbl" style="font-family:var(--mono);min-width:52px;text-align:right;">0/0</span>
+              </div>
+              <input type="range" id="fd-scrub" min="0" max="0" value="0" style="width:100%;" oninput="onFileScrub(this.value)">
+            </div>
+            <div class="teach-table-wrap" style="max-height:165px;">
+              <table style="font-size:11px;">
+                <thead><tr><th>序号/名</th><th>XYZ (mm)</th><th>插值</th><th>操作</th></tr></thead>
+                <tbody id="fd-wp-tbody"></tbody>
+              </table>
+            </div>
+            <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:5px;">
+              <div class="row" style="gap:5px;">
+                <span class="sub">倍速</span>
+                <input type="number" id="fd-replay-spd" min="0.1" max="1.0" step="0.05" value="0.2" style="width:54px;">
+              </div>
+              <div class="row" style="gap:5px;">
+                <button class="primary sm" id="fd-replay-btn" onclick="replayOpenedFile()">▶ 慢速真机回放</button>
+                <button class="danger sm" onclick="trajReplay('stop')">⏹ 停止</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Side Tab 3: FK verification & manual ghost simulation -->
+        <div class="viz-side-pane" id="stab-fk">
+        <!-- FK vs Controller Verification -->
+        <div class="section-box">
+          <div class="section-head">
+            <span>实时运动学核验（FK vs 控制器）</span>
+            <span class="sub" id="vz-fk-badge">等待数据</span>
+          </div>
+          <div class="kv-line"><span class="k">控制器实报 TCP</span><span id="vz-ctrl-xyz">--</span></div>
+          <div class="kv-line"><span class="k">6FB 解算 TCP</span><span id="vz-fk-xyz">--</span></div>
+          <div class="kv-line"><span class="k">实时位置偏差 Δpos</span><span id="vz-pos-err">--</span></div>
+          <div class="kv-line"><span class="k">实时姿态偏差 Δrot</span><span id="vz-rot-err">--</span></div>
+        </div>
+
+        <!-- Ghost Source Selector -->
+        <div class="section-box">
+          <div class="section-head">
+            <span>未来姿态虚影来源（零真机下发）</span>
+            <div class="tabs">
+              <button class="sm active" id="vtab-btn-auto" onclick="switchGhostMode('auto')">自动追踪</button>
+              <button class="sm" id="vtab-btn-sim" onclick="switchGhostMode('sim')">微动试算</button>
+              <button class="sm" id="vtab-btn-traj" onclick="switchGhostMode('traj')">轨迹预演</button>
+            </div>
+          </div>
+
+          <div class="tab-pane active" id="vtab-auto">
+            <div style="font-size:11.5px;color:var(--muted);line-height:1.5;">
+              自动显示 <code style="color:#fcd34d">/rm_driver/movej_canfd_cmd</code> 实时指令或外部 <code style="color:#93c5fd">/api/ghost/set</code> 传入的未来姿态虚影。
+            </div>
+            <div class="row" style="margin-top:6px;">
+              <span class="sub" id="vz-auto-src">当前虚影: 无</span>
+              <button class="sm" onclick="clearApiGhost()">清除 API 虚影</button>
+            </div>
+          </div>
+
+          <div class="tab-pane" id="vtab-sim">
+            <div class="row" style="margin-bottom:6px;">
+              <button class="sm primary" onclick="ghostDelta(0, 0, 0.02)">+Z +20mm</button>
+              <button class="sm" onclick="ghostDelta(0, 0, -0.02)">-Z -20mm</button>
+              <button class="sm" onclick="ghostDelta(0.03, 0, 0)">+X +30mm</button>
+              <button class="sm" onclick="ghostDelta(-0.03, 0, 0)">-X -30mm</button>
+              <button class="sm" onclick="ghostDelta(0, 0.03, 0)">+Y +30mm</button>
+              <button class="sm" onclick="ghostDelta(0, -0.03, 0)">-Y -30mm</button>
+              <button class="sm ok" onclick="syncGhostToReal()">对齐当前实机</button>
+              <button class="sm" onclick="clearSimGhost()">清除虚影</button>
+            </div>
+            <div id="vz-j-sliders"></div>
+          </div>
+
+          <div class="tab-pane" id="vtab-traj">
+            <div class="row" style="margin-bottom:6px;">
+              <select id="vz-tr-list" style="flex:1;min-width:140px;"></select>
+              <button class="sm primary" onclick="loadTrajPreview()">加载轨迹虚影</button>
+            </div>
+            <div class="row" style="margin-bottom:4px;">
+              <button class="sm ok" id="vz-play-btn" onclick="toggleTrajPlay()">▶ 播放</button>
+              <input type="range" id="vz-tr-scrub" min="0" max="0" value="0" oninput="onTrajScrub(this.value)">
+              <span class="sub" id="vz-tr-idx" style="font-family:var(--mono);min-width:52px;text-align:right;">0/0</span>
+            </div>
+            <div class="sub" id="vz-tr-meta">未加载轨迹</div>
+          </div>
+        </div>
+
+        <!-- Ghost Delta & Safety Pre-check -->
+        <div class="section-box">
+          <div class="section-head">
+            <span>虚影未来位姿与安全预检</span>
+            <span class="sub" id="vz-ghost-lbl">未设置</span>
+          </div>
+          <div class="kv-line"><span class="k">虚影未来 TCP</span><span id="vz-g-xyz">--</span></div>
+          <div class="kv-line"><span class="k">相对当前 ΔXYZ (mm)</span><span id="vz-g-delta">--</span></div>
+          <div class="kv-line"><span class="k">关节限位 / 安全高度</span><span id="vz-g-safe">--</span></div>
+          <div class="kv-line"><span class="k">奇异度 σ_min</span><span id="vz-g-sigma">--</span></div>
+        </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Panel 1: Process Manager -->
   <div class="card span-5">
     <div class="card-title">
-      <span>① 模块一键启停</span>
+      <span>① ROS 2 模块与话题组一键启停</span>
       <span class="sub">进程组托管 · 退出无残留</span>
     </div>
-    <div class="proc-item">
+    <div class="proc-item state-box is-off" id="pi-rm_driver">
       <div>
-        <div class="proc-name">工具与快换管理 (rm_tool_manager)</div>
+        <div class="proc-name"><span class="led-dot" id="led-proc-rm_driver"></span>机械臂底层驱动 (rm_driver)<span class="role-tag role-base">遥测基础</span></div>
+        <div class="topic-hint">/joint_states · /rm_driver/udp_* (12 路)</div>
+        <div class="proc-meta" id="pm-rm_driver">未运行</div>
+      </div>
+      <div class="row">
+        <select id="drv-cycle" title="UDP 上报周期">
+          <option value="5" selected>5ms / 200Hz</option>
+          <option value="10">10ms / 100Hz</option>
+          <option value="20">20ms / 50Hz</option>
+        </select>
+        <label class="sw-ctl" title="开启/关闭 rm_driver；关闭时终止进程并清理缓存">
+          <input type="checkbox" id="sw-proc-rm_driver" onchange="onProcToggle('rm_driver', this.checked)">
+          <span class="sw-track"><span class="sw-thumb"></span></span>
+          <span class="sw-state" id="sw-lbl-proc-rm_driver">关</span>
+        </label>
+        <button class="sm" onclick="viewLogs('rm_driver')">日志</button>
+      </div>
+    </div>
+    <div class="proc-item state-box is-off" id="pi-data_recorder">
+      <div>
+        <div class="proc-name"><span class="led-dot" id="led-proc-data_recorder"></span>数据汇聚与录制 (data_recorder)<span class="role-tag role-ro">只读录制</span></div>
+        <div class="topic-hint">/synced_robot_state · /data_recorder/status</div>
+        <div class="proc-meta" id="pm-data_recorder">未运行</div>
+      </div>
+      <div class="row">
+        <select id="dr-mode" title="录制模式">
+          <option value="folder" selected>folder</option>
+          <option value="mcap">mcap</option>
+        </select>
+        <label style="font-size:11px;color:var(--muted)"><input type="checkbox" id="dr-agg" checked> 聚合</label>
+        <label style="font-size:11px;color:var(--muted)"><input type="checkbox" id="dr-drv"> 含驱动</label>
+        <label class="sw-ctl" title="开启/关闭 data_recorder；关闭时终止进程并清理缓存">
+          <input type="checkbox" id="sw-proc-data_recorder" onchange="onProcToggle('data_recorder', this.checked)">
+          <span class="sw-track"><span class="sw-thumb"></span></span>
+          <span class="sw-state" id="sw-lbl-proc-data_recorder">关</span>
+        </label>
+        <button class="sm" onclick="viewLogs('data_recorder')">日志</button>
+      </div>
+    </div>
+    <div class="proc-item state-box is-off" id="pi-cameras">
+      <div>
+        <div class="proc-name"><span class="led-dot" id="led-proc-cameras"></span>双 RealSense 相机 (cameras)<span class="role-tag role-ro">只读视觉</span></div>
+        <div class="topic-hint">/cam_wrist/* · /cam_overhead/*</div>
+        <div class="proc-meta" id="pm-cameras">未运行</div>
+      </div>
+      <div class="row">
+        <label class="sw-ctl" title="开启/关闭双相机；关闭时终止进程并清理缓存">
+          <input type="checkbox" id="sw-proc-cameras" onchange="onProcToggle('cameras', this.checked)">
+          <span class="sw-track"><span class="sw-thumb"></span></span>
+          <span class="sw-state" id="sw-lbl-proc-cameras">关</span>
+        </label>
+        <button class="sm" onclick="viewLogs('cameras')">日志</button>
+      </div>
+    </div>
+    <div class="proc-item state-box is-off" id="pi-tool_manager">
+      <div>
+        <div class="proc-name"><span class="led-dot" id="led-proc-tool_manager"></span>工具与快换管理 (rm_tool_manager)<span class="role-tag role-act">执行器控制</span></div>
+        <div class="topic-hint">/tool_manager/state · /tool_manager/control</div>
         <div class="proc-meta" id="pm-tool_manager">未运行</div>
       </div>
       <div class="row">
@@ -324,54 +1048,61 @@
           <option value="rm_driver">rm_driver (真机)</option>
           <option value="serial_rtu">serial_rtu (USB-485)</option>
         </select>
-        <button class="ok sm" onclick="startProc('tool_manager', {transport_mode: val('tm-mode')})">启动</button>
-        <button class="danger sm" onclick="stopProc('tool_manager')">停止</button>
+        <select id="tm-ctrl" title="控制器代数">
+          <option value="3" selected>3代 (6FB)</option>
+          <option value="4">4代</option>
+        </select>
+        <label class="sw-ctl sw-warn" title="开启/关闭 tool_manager；关闭时终止进程并清理缓存">
+          <input type="checkbox" id="sw-proc-tool_manager" onchange="onProcToggle('tool_manager', this.checked)">
+          <span class="sw-track"><span class="sw-thumb"></span></span>
+          <span class="sw-state" id="sw-lbl-proc-tool_manager">关</span>
+        </label>
         <button class="sm" onclick="viewLogs('tool_manager')">日志</button>
       </div>
     </div>
-    <div class="proc-item">
+    <div class="proc-item state-box is-off" id="pi-spacenav">
       <div>
-        <div class="proc-name">轨迹示教与 S 曲线回放 (orchestrator)</div>
-        <div class="proc-meta" id="pm-orchestrator">未运行</div>
+        <div class="proc-name"><span class="led-dot" id="led-proc-spacenav"></span>SpaceMouse 设备连接 (spacenav)<span class="role-tag role-ro">只读输入</span></div>
+        <div class="topic-hint">/spacenav/twist · /spacenav/joy (自动拉起 spacenavd)</div>
+        <div class="proc-meta" id="pm-spacenav">未运行</div>
       </div>
       <div class="row">
-        <button class="ok sm" onclick="startProc('orchestrator', {})">启动</button>
-        <button class="danger sm" onclick="stopProc('orchestrator')">停止</button>
-        <button class="sm" onclick="viewLogs('orchestrator')">日志</button>
+        <label class="sw-ctl sw-blue" title="仅启动/断开只读 SpaceMouse 输入驱动 (spacenavd + spacenav_node)，不启动机械臂运动控制">
+          <input type="checkbox" id="sw-proc-spacenav" onchange="onProcToggle('spacenav', this.checked)">
+          <span class="sw-track"><span class="sw-thumb"></span></span>
+          <span class="sw-state" id="sw-lbl-proc-spacenav">关</span>
+        </label>
+        <button class="sm" onclick="viewLogs('spacenav')">日志</button>
       </div>
     </div>
-    <div class="proc-item">
+    <div class="proc-item state-box is-off" id="pi-spacemouse">
       <div>
-        <div class="proc-name">数据录制 + 重力补偿 (data_recorder)</div>
-        <div class="proc-meta" id="pm-data_recorder">未运行</div>
-      </div>
-      <div class="row">
-        <label style="font-size:11px;color:var(--muted)"><input type="checkbox" id="dr-drv"> 含驱动</label>
-        <button class="ok sm" onclick="startProc('data_recorder', {enable_driver: checked('dr-drv'), enable_depth: checked('rec-depth')})">启动</button>
-        <button class="danger sm" onclick="stopProc('data_recorder')">停止</button>
-        <button class="sm" onclick="viewLogs('data_recorder')">日志</button>
-      </div>
-    </div>
-    <div class="proc-item">
-      <div>
-        <div class="proc-name">SpaceMouse 遥操作 (spacemouse)</div>
+        <div class="proc-name"><span class="led-dot" id="led-proc-spacemouse"></span>SpaceMouse 遥操作 (spacemouse)<span class="role-tag role-mot">运动控制</span></div>
+        <div class="topic-hint">/spacenav/* → movej_canfd_cmd (自动复用/拉起 spacenavd)</div>
         <div class="proc-meta" id="pm-spacemouse">未运行</div>
       </div>
       <div class="row">
-        <button class="ok sm" onclick="startProc('spacemouse', {})">启动</button>
-        <button class="danger sm" onclick="stopProc('spacemouse')">停止</button>
+        <label class="sw-ctl sw-blue" title="反映 spacemouse 节点实际状态；关闭时终止节点并清理缓存">
+          <input type="checkbox" id="sw-proc-spacemouse" onchange="onProcToggle('spacemouse', this.checked)">
+          <span class="sw-track"><span class="sw-thumb"></span></span>
+          <span class="sw-state" id="sw-lbl-proc-spacemouse">关</span>
+        </label>
         <button class="sm" onclick="viewLogs('spacemouse')">日志</button>
       </div>
     </div>
-    <div class="proc-item">
+    <div class="proc-item state-box is-off" id="pi-orchestrator">
       <div>
-        <div class="proc-name">双 RealSense 相机 (cameras)</div>
-        <div class="proc-meta" id="pm-cameras">未运行</div>
+        <div class="proc-name"><span class="led-dot" id="led-proc-orchestrator"></span>轨迹规划与回放 (orchestrator)<span class="role-tag role-mot">运动控制</span></div>
+        <div class="topic-hint">/trajectory_* → movej_canfd_cmd</div>
+        <div class="proc-meta" id="pm-orchestrator">未运行</div>
       </div>
       <div class="row">
-        <button class="ok sm" onclick="startProc('cameras', {enable_depth: checked('rec-depth')})">启动</button>
-        <button class="danger sm" onclick="stopProc('cameras')">停止</button>
-        <button class="sm" onclick="viewLogs('cameras')">日志</button>
+        <label class="sw-ctl sw-warn" title="反映 orchestrator 节点实际状态；关闭时终止节点并清理缓存">
+          <input type="checkbox" id="sw-proc-orchestrator" onchange="onProcToggle('orchestrator', this.checked)">
+          <span class="sw-track"><span class="sw-thumb"></span></span>
+          <span class="sw-state" id="sw-lbl-proc-orchestrator">关</span>
+        </label>
+        <button class="sm" onclick="viewLogs('orchestrator')">日志</button>
       </div>
     </div>
   </div>
@@ -388,6 +1119,17 @@
 
     <!-- SpaceMouse Sensitivity Tab -->
     <div class="tab-pane active" id="tab-sm">
+      <div class="row state-box is-off" id="sm-conn-bar" style="margin-bottom:8px;justify-content:space-between;padding:6px 8px;border-radius:6px;border:1px solid var(--border);">
+        <div class="row" style="gap:6px;">
+          <button class="sm btn-state-off" id="btn-sm-tab-connect" onclick="toggleSpacenavConnect()"><span class="led-dot" id="led-btn-sm-tab-connect"></span>连接 SpaceMouse</button>
+          <div class="row" id="sm-conn-status" style="gap:5px;">
+            <span class="mini-led" id="led-spnavd"><span class="led-dot"></span>spacenavd</span>
+            <span class="mini-led" id="led-spnode"><span class="led-dot"></span>spacenav_node</span>
+            <span class="mini-led" id="led-spstream"><span class="led-dot"></span>信号流</span>
+          </div>
+        </div>
+        <span class="sub">只读连接（不拉起机械臂运动控制）</span>
+      </div>
       <div class="row" style="margin-bottom:8px;justify-content:space-between;">
         <div class="row">
           <span class="sub">快捷预设：</span>
@@ -455,7 +1197,10 @@
         <div class="section-box" style="display:flex;flex-direction:column;gap:8px;">
           <div class="section-head">
             <span>死区与指数灵敏度曲线预览</span>
-            <span id="sm-btn-led" class="sub">按钮: --</span>
+            <span id="sm-btn-led" class="row" style="gap:4px;">
+              <span class="mini-led" id="sm-btn-l"><span class="led-dot"></span>L 死手</span>
+              <span class="mini-led" id="sm-btn-r"><span class="led-dot"></span>R 存点</span>
+            </span>
           </div>
           <svg id="curve-svg" viewBox="0 0 220 96" style="width:100%;height:96px;background:#0d131a;border:1px solid var(--border);border-radius:4px;">
             <line x1="16" y1="82" x2="210" y2="82" stroke="#334155" stroke-width="1"/>
@@ -532,6 +1277,82 @@
     </div>
   </div>
 
+  <!-- ROS 2 Topic & Node Monitor -->
+  <div class="card span-12">
+    <div class="card-title">
+      <div class="row">
+        <span>③ ROS 2 话题与节点实时监控</span>
+        <span class="badge" id="rg-nodes-cnt">节点: --</span>
+        <span class="badge" id="rg-active-cnt">活跃核心话题: --</span>
+        <span class="badge" id="rg-motion-pill">运动指令通道: 静默</span>
+        <span class="sub" id="rg-updated">更新: --</span>
+      </div>
+      <div class="row">
+        <div class="tabs">
+          <button class="sm active" id="gtab-btn-core" onclick="switchGraphTab('core')">核心话题监控</button>
+          <button class="sm" id="gtab-btn-all" onclick="switchGraphTab('all')">全部话题</button>
+          <button class="sm" id="gtab-btn-nodes" onclick="switchGraphTab('nodes')">在线节点</button>
+        </div>
+        <button class="sm" onclick="refreshRosGraph()">立即刷新图拓扑</button>
+      </div>
+    </div>
+
+    <div class="tab-pane active" id="gtab-core">
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:92px;">状态</th>
+              <th style="width:110px;">分类</th>
+              <th>话题名</th>
+              <th style="width:76px;">Pub/Sub</th>
+              <th style="width:92px;">频率 (Hz)</th>
+              <th style="width:82px;">延迟 (ms)</th>
+              <th>实时摘要</th>
+            </tr>
+          </thead>
+          <tbody id="rg-core-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="tab-pane" id="gtab-all">
+      <div class="row" style="margin-bottom:8px;">
+        <input type="text" id="rg-search" placeholder="搜索话题名或消息类型 (例: udp / force / tool)" style="width:320px;" oninput="renderAllTopics()">
+        <label style="font-size:12px;color:var(--muted)"><input type="checkbox" id="rg-only-pub" checked onchange="renderAllTopics()"> 仅显示有发布者 (Pub &gt; 0)</label>
+        <span class="sub" id="rg-all-count">0 个话题</span>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>话题名</th>
+              <th>消息类型</th>
+              <th style="width:60px;">Pub</th>
+              <th style="width:60px;">Sub</th>
+            </tr>
+          </thead>
+          <tbody id="rg-all-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="tab-pane" id="gtab-nodes">
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:80px;">状态</th>
+              <th>节点全名</th>
+              <th style="width:160px;">来源分类</th>
+            </tr>
+          </thead>
+          <tbody id="rg-nodes-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
   <!-- Panel 3: RS485 QuickLink & 4 Tools -->
   <div class="card span-6">
     <div class="card-title">
@@ -539,9 +1360,9 @@
       <span class="sub">统一接口 /tool_manager/control</span>
     </div>
 
-    <div class="section-box">
+    <div class="section-box state-box is-off" id="card-quicklink">
       <div class="section-head">
-        <span>QuickLink L2 快换头</span>
+        <span><span class="led-dot" id="led-card-quicklink"></span>QuickLink L2 快换头</span>
         <span id="ql-status" class="sub">锁紧: -- · 供电: --</span>
       </div>
       <div class="row">
@@ -558,8 +1379,8 @@
     </div>
 
     <div class="grid-3">
-      <div class="section-box">
-        <div class="section-head"><span>钧舵吸盘 EVS01</span></div>
+      <div class="section-box state-box is-off" id="card-suction">
+        <div class="section-head"><span><span class="led-dot" id="led-card-suction"></span>钧舵吸盘 EVS01</span></div>
         <div class="kv-box" style="margin-bottom:6px;">
           <div class="kv-k">真空度 / 吸附</div>
           <div class="kv-v" id="suc-val">-- kPa</div>
@@ -576,8 +1397,8 @@
         </div>
       </div>
 
-      <div class="section-box">
-        <div class="section-head"><span>知行夹爪 90D</span></div>
+      <div class="section-box state-box is-off" id="card-gripper">
+        <div class="section-head"><span><span class="led-dot" id="led-card-gripper"></span>知行夹爪 90D</span></div>
         <div class="kv-box" style="margin-bottom:6px;">
           <div class="kv-k">开度 / 夹持</div>
           <div class="kv-v" id="grp-val">-- mm</div>
@@ -598,8 +1419,8 @@
         </div>
       </div>
 
-      <div class="section-box">
-        <div class="section-head"><span>电动螺丝刀</span></div>
+      <div class="section-box state-box is-off" id="card-screwdriver">
+        <div class="section-head"><span><span class="led-dot" id="led-card-screwdriver"></span>电动螺丝刀</span></div>
         <div class="kv-box" style="margin-bottom:6px;">
           <div class="kv-k">运行状态</div>
           <div class="kv-v" id="scr-val">OFF</div>
@@ -617,37 +1438,14 @@
     </div>
   </div>
 
-  <!-- Panel 4: Trajectory Teach & Replay -->
+  <!-- Panel 4: Saved Trajectory Replay -->
   <div class="card span-6">
     <div class="card-title">
-      <span>④ 轨迹示教与 S 曲线回放</span>
+      <span>④ 已保存轨迹回放</span>
       <span class="sub">trajectories_recording/</span>
     </div>
-    <div class="section-box">
-      <div class="section-head"><span>示教录制关键检查点</span></div>
-      <div class="row" style="margin-bottom:6px;">
-        <input id="tr-session" placeholder="轨迹名称 (例: demo_pick)" style="flex:1;min-width:130px;">
-        <button class="ok sm" onclick="trajRec({action:'start', session_name:val('tr-session')})">开始示教</button>
-        <button class="primary sm" onclick="trajRec({action:'save'})">保存结束</button>
-        <button class="sm" onclick="trajRec({action:'cancel'})">取消</button>
-      </div>
-      <div class="row">
-        <input id="tr-wp" placeholder="点位名 (wp1)" style="width:95px;">
-        <select id="tr-role">
-          <option value="start">start</option>
-          <option value="checkpoint" selected>checkpoint</option>
-          <option value="goal">goal</option>
-        </select>
-        <select id="tr-motion">
-          <option value="joint_scurve">joint_scurve</option>
-          <option value="linear_scurve">linear_scurve</option>
-        </select>
-        <input id="tr-act" placeholder="动作备注(none)" value="none" style="width:105px;">
-        <button class="sm" onclick="trajRec({action:'add_waypoint', waypoint_name:val('tr-wp'), role:val('tr-role'), motion_type:val('tr-motion'), tool_action:val('tr-act')})">+ 打检查点</button>
-      </div>
-    </div>
-    <div class="section-box">
-      <div class="section-head"><span>选择已有轨迹并回放</span></div>
+    <div class="section-box state-box is-off" id="card-replay">
+      <div class="section-head"><span><span class="led-dot" id="led-card-replay"></span>选择已有轨迹并回放</span></div>
       <div class="row">
         <select id="tr-list" style="flex:1;min-width:160px;"></select>
         <span class="sub">倍速</span>
@@ -655,6 +1453,7 @@
         <button class="primary sm" onclick="trajReplay('play')">回放</button>
         <button class="danger sm" onclick="trajReplay('stop')">停止</button>
       </div>
+      <div class="sub" style="margin-top:8px;">人手标定检查点已放置在顶部 3D 机械臂右侧，可边看虚影与轨迹循环边顺序标点。</div>
     </div>
   </div>
 
@@ -666,8 +1465,8 @@
     </div>
     <div class="grid-2">
       <div style="display:flex;flex-direction:column;gap:8px;">
-        <div class="section-box">
-          <div class="section-head"><span>data_recording/ 扁平数据录制</span></div>
+        <div class="section-box state-box is-off" id="card-recorder">
+          <div class="section-head"><span><span class="led-dot" id="led-card-recorder"></span>data_recording/ 扁平数据录制</span></div>
           <div class="row">
             <input id="rec-name" placeholder="可选会话备注名" style="flex:1;min-width:140px;">
             <label style="font-size:12px;"><input type="checkbox" id="rec-depth"> 含深度图</label>
@@ -772,15 +1571,15 @@ function initStaticWidgets() {
 
   const bWrap = $('sm-bars');
   bWrap.innerHTML = axisNames.map((n, i) =>
-    `<div style="display:flex;align-items:center;gap:6px;font-size:11px;font-family:var(--mono);">
-      <span style="width:20px;color:var(--muted)">${n}</span>
+    `<div class="sm-bar-row is-off" id="sm-bar-row-${i}">
+      <span style="width:20px;">${n}</span>
       <div class="bar-track" style="flex:1;"><div class="bar-mid"></div><div class="bar-fill" id="bf-${i}"></div></div>
       <span style="width:38px;text-align:right" id="bv-${i}">0.00</span>
     </div>`
   ).join('');
 
   $('joint-grid').innerHTML = [1,2,3,4,5,6].map(i =>
-    `<div class="kv-box"><div class="kv-k">J${i}</div><div class="kv-v nan" id="jv-${i-1}">--</div></div>`
+    `<div class="kv-box state-box is-off" id="jb-${i-1}"><div class="kv-k">J${i}</div><div class="kv-v nan" id="jv-${i-1}">--</div></div>`
   ).join('');
 
   $('force-tbody').innerHTML = forceNames.map((n, i) =>
@@ -825,6 +1624,123 @@ function switchTab(t) {
   $('tab-orch').classList.toggle('active', t === 'orch');
   $('tab-btn-sm').classList.toggle('active', t === 'sm');
   $('tab-btn-orch').classList.toggle('active', t === 'orch');
+}
+
+let lastGraph = { nodes: [], core_topics: [], all_topics: [], updated_at: '--', motion_cmd_active: false };
+let lastProcesses = {};
+const catLabels = {
+  telemetry: '机械臂遥测',
+  recorder: '汇聚与录制',
+  motion_guard: '运动指令警戒',
+  tool: '末端工具',
+  input: '遥操作输入',
+  camera: '视觉相机',
+};
+
+function switchGraphTab(t) {
+  ['core', 'all', 'nodes'].forEach(k => {
+    $('gtab-' + k).classList.toggle('active', k === t);
+    $('gtab-btn-' + k).classList.toggle('active', k === t);
+  });
+}
+
+function confirmStartToolManager() {
+  const mode = val('tm-mode');
+  const ctrl = parseInt(val('tm-ctrl'), 10);
+  if (mode !== 'mock') {
+    const ok = confirm(`确认以真机后端 [${mode}] 启动工具管理 (控制器=${ctrl}代)？\n请确认 RS485 接线正确且夹爪站号已改为 3！`);
+    if (!ok) return;
+  }
+  startProc('tool_manager', { transport_mode: mode, controller_type: ctrl });
+}
+
+function confirmStartMotion(name, options, msg) {
+  if (!confirm(msg)) return;
+  startProc(name, options);
+}
+
+async function refreshRosGraph() {
+  try {
+    const g = await fetch('/api/ros/graph').then(x => x.json());
+    renderRosGraph(g);
+    toast(`图拓扑已刷新: ${g.nodes.length} 节点 / ${g.all_topics.length} 话题`, false);
+  } catch (e) {
+    toast('刷新图拓扑失败: ' + e, true);
+  }
+}
+
+function renderAllTopics() {
+  const kw = (val('rg-search') || '').trim().toLowerCase();
+  const onlyPub = checked('rg-only-pub');
+  const items = (lastGraph.all_topics || []).filter(t => {
+    if (onlyPub && (t.pubs || 0) <= 0) return false;
+    if (kw) {
+      const hay = (t.name + ' ' + (t.types || []).join(' ')).toLowerCase();
+      if (!hay.includes(kw)) return false;
+    }
+    return true;
+  });
+  $('rg-all-count').textContent = `显示 ${items.length} / ${(lastGraph.all_topics || []).length} 个话题`;
+  $('rg-all-tbody').innerHTML = items.length
+    ? items.map(t => `<tr><td>${t.name}</td><td style="color:var(--muted)">${(t.types || []).join(', ')}</td><td>${t.pubs}</td><td>${t.subs}</td></tr>`).join('')
+    : '<tr><td colspan="4" style="color:var(--muted);text-align:center;">无匹配话题</td></tr>';
+}
+
+function renderRosGraph(g) {
+  if (!g) return;
+  lastGraph = g;
+  const nodes = g.nodes || [];
+  const core = g.core_topics || [];
+  const activeCount = core.filter(c => c.status === 'active').length;
+  $('rg-nodes-cnt').textContent = `节点: ${nodes.length}`;
+  $('rg-active-cnt').textContent = `活跃核心话题: ${activeCount} / ${core.length}`;
+  $('rg-updated').textContent = `更新: ${g.updated_at || '--'}`;
+
+  const mp = $('rg-motion-pill');
+  const mActive = !!g.motion_cmd_active;
+  mp.innerHTML = `<span class="dot"></span>${mActive ? '⚠️ 运动指令通道活跃!' : '运动指令通道: 静默'}`;
+  mp.classList.toggle('danger', mActive);
+  mp.classList.remove('on');
+
+  $('rg-core-tbody').innerHTML = core.map(c => {
+    const isMotion = c.category === 'motion_guard';
+    const isAlert = isMotion && (c.status === 'active' || c.pubs > 0);
+    const pillCls = isAlert ? 'st-alert' : (c.status === 'active' ? 'st-active' : (c.status === 'idle' ? 'st-idle' : 'st-offline'));
+    const pillTxt = isAlert ? '警戒!' : (c.status === 'active' ? '活跃' : (c.status === 'idle' ? '静默' : '离线'));
+    const ageTxt = c.age_ms === null || c.age_ms === undefined ? '--' : `${fmt(c.age_ms, 0)}`;
+    const hzTxt = c.status === 'active' ? fmt(c.hz, 1) : (c.pubs > 0 ? '0.0' : '--');
+    const summaryTxt = c.summary || (c.category === 'camera' ? (c.pubs > 0 ? '已发布(不订原图省带宽)' : '未发布') : '--');
+    const rowCls = isAlert ? 'row-alert' : (c.status === 'active' ? 'row-active' : (c.status === 'offline' ? 'row-offline' : ''));
+    return `<tr class="${rowCls}">
+      <td><span class="st-pill ${pillCls}"><span class="st-dot"></span>${pillTxt}</span></td>
+      <td style="color:${isMotion ? '#fca5a5' : 'var(--muted)'}">${catLabels[c.category] || c.category}</td>
+      <td><div>${c.label}</div><div style="font-size:10.5px;color:#64748b">${c.name}</div></td>
+      <td>${c.pubs} / ${c.subs}</td>
+      <td style="font-weight:${c.status === 'active' ? '700' : '400'};color:${isAlert ? '#f87171' : (c.status === 'active' ? '#4ade80' : '#94a3b8')}">${hzTxt}</td>
+      <td>${ageTxt}</td>
+      <td style="font-size:11px;color:#cbd5e1">${summaryTxt}</td>
+    </tr>`;
+  }).join('');
+
+  renderAllTopics();
+
+  const knownNodeHints = [
+    ['rm_debug_ui_node', '调试台自身'],
+    ['rm_driver', 'UI 托管/驱动'],
+    ['robot_state_aggregator_node', 'UI 托管/聚合'],
+    ['folder_recorder_node', 'UI 托管/录制'],
+    ['bag_recorder_node', 'UI 托管/MCAP'],
+    ['tool_manager_node', 'UI 托管/工具'],
+    ['spacemouse_teleop_node', 'UI 托管/遥操作'],
+    ['trajectory_recorder_replayer_node', 'UI 托管/轨迹'],
+  ];
+  $('rg-nodes-tbody').innerHTML = nodes.length
+    ? nodes.map(n => {
+        const hit = knownNodeHints.find(([k]) => n.includes(k));
+        const tag = hit ? hit[1] : '外部节点';
+        return `<tr><td><span class="st-pill st-active"><span class="st-dot"></span>在线</span></td><td>${n}</td><td style="color:${hit ? '#93c5fd' : '#fde68a'}">${tag}</td></tr>`;
+      }).join('')
+    : '<tr><td colspan="3" style="color:var(--muted);text-align:center;">暂无发现节点</td></tr>';
 }
 
 async function postJson(url, body = {}) {
@@ -973,6 +1889,585 @@ async function trajRec(payload) {
   const r = await postJson('/api/trajectory/record', payload);
   toast(r.message || '', !r.ok);
 }
+
+let lastTeachState = null;
+let lastOnlineState = {};
+const inFlightSwitches = new Set();
+
+function setSwitchVisual(inputId, lblId, on, disabled) {
+  const inp = $(inputId);
+  const lbl = $(lblId);
+  if (inp) {
+    inp.checked = !!on;
+    if (disabled !== undefined) inp.disabled = !!disabled;
+  }
+  if (lbl) lbl.textContent = on ? '开' : '关';
+}
+function setSwitchBusy(inputId, busy) {
+  const inp = $(inputId);
+  const wrap = inp ? inp.closest('.sw-ctl') : null;
+  if (wrap) wrap.classList.toggle('sw-busy', !!busy);
+  if (busy) inFlightSwitches.add(inputId);
+  else inFlightSwitches.delete(inputId);
+}
+async function refreshStateNow() {
+  try {
+    const r = await fetch('/api/state', { cache: 'no-store' }).then(x => x.json());
+    renderState(r);
+  } catch (_) {}
+}
+
+function setLitState(el, litClass) {
+  if (!el) return;
+  el.classList.remove('is-off', 'is-lit', 'is-lit-blue', 'is-lit-warn', 'is-lit-danger');
+  el.classList.add(litClass || 'is-off');
+}
+function setLed(el, cls) {
+  if (!el) return;
+  el.classList.remove('lit-ok', 'lit-blue', 'lit-warn', 'lit-danger');
+  if (cls) el.classList.add(cls);
+}
+function setMiniLed(el, litClass, ledClass) {
+  if (!el) return;
+  el.classList.remove('is-lit', 'is-lit-blue', 'is-lit-warn');
+  if (litClass) el.classList.add(litClass);
+  const dot = el.querySelector('.led-dot');
+  if (dot) setLed(dot, ledClass || '');
+}
+
+let spacenavBtnBusy = false;
+async function toggleSpacenavConnect() {
+  if (spacenavBtnBusy) return;
+  const snProc = (lastProcesses && lastProcesses.spacenav) || {};
+  const smProc = (lastProcesses && lastProcesses.spacemouse) || {};
+  const isConnected = !!snProc.running || !!smProc.running || !!lastOnlineState.spacenav_node;
+  const actionPath = isConnected ? '/api/process/stop' : '/api/process/start';
+  const btns = [$('btn-connect-sm'), $('btn-sm-tab-connect')].filter(Boolean);
+  spacenavBtnBusy = true;
+  btns.forEach(b => {
+    b.disabled = true;
+    b.innerHTML = `<span class="led-dot lit-warn"></span>${isConnected ? '断开中...' : '连接中...'}`;
+  });
+  try {
+    const r = await postJson(actionPath, { name: 'spacenav' });
+    toast(r.message || (r.ok ? '操作成功' : '操作失败'), !r.ok);
+  } catch (err) {
+    toast('SpaceMouse 连接请求异常: ' + err, true);
+  } finally {
+    spacenavBtnBusy = false;
+    btns.forEach(b => { b.disabled = false; });
+    await refreshStateNow();
+  }
+}
+
+async function onProcToggle(name, turnOn) {
+  const swId = 'sw-proc-' + name;
+  const lblId = 'sw-lbl-proc-' + name;
+  if (turnOn) {
+    if (name === 'tool_manager') {
+      const mode = val('tm-mode');
+      const ctrl = parseInt(val('tm-ctrl'), 10);
+      if (mode !== 'mock' && !confirm(`⚠️ 即将启动【工具管理】(${mode}, ${ctrl}代控制器)，将直接读写 RS485 执行器总线。\n请确认已断电接线正确且工具周边安全！`)) {
+        setSwitchVisual(swId, lblId, false);
+        return;
+      }
+      setSwitchBusy(swId, true);
+      try {
+        await startProc(name, { transport_mode: mode, controller_type: ctrl });
+      } finally {
+        setSwitchBusy(swId, false);
+        await refreshStateNow();
+      }
+      return;
+    }
+    if (name === 'spacemouse' || name === 'orchestrator') {
+      const tip = name === 'spacemouse'
+        ? 'SpaceMouse 遥操作将连接机械臂运动控制话题 (/rm_driver/movej_canfd_cmd)。\n请确认急停在手边且机械臂周围安全！'
+        : '轨迹规划与回放节点将声明机械臂运动控制话题 (/rm_driver/movej_canfd_cmd)。\n请确认急停在手边且机械臂周围安全！';
+      if (!confirm('⚠️ ' + tip)) {
+        setSwitchVisual(swId, lblId, false);
+        return;
+      }
+      setSwitchBusy(swId, true);
+      try {
+        await startProc(name, {});
+      } finally {
+        setSwitchBusy(swId, false);
+        await refreshStateNow();
+      }
+      return;
+    }
+    let opts = {};
+    if (name === 'rm_driver') opts = { udp_cycle_ms: parseInt(val('drv-cycle'), 10) };
+    else if (name === 'data_recorder') opts = { enable_driver: checked('dr-drv'), enable_aggregator: checked('dr-agg'), recorder_mode: val('dr-mode'), enable_depth: checked('rec-depth') };
+    else if (name === 'cameras') opts = { enable_depth: checked('rec-depth') };
+    setSwitchBusy(swId, true);
+    try {
+      await startProc(name, opts);
+    } finally {
+      setSwitchBusy(swId, false);
+      await refreshStateNow();
+    }
+  } else {
+    setSwitchBusy(swId, true);
+    try {
+      await stopProc(name);
+    } finally {
+      setSwitchBusy(swId, false);
+      await refreshStateNow();
+    }
+  }
+}
+
+async function onTeachSessionToggle(turnOn) {
+  const swId = 'sw-teach-session';
+  setSwitchBusy(swId, true);
+  try {
+    if (turnOn) {
+      await teachStartSession();
+    } else {
+      await teachStopSession();
+      vizState.apiGhost = null;
+      stopTeachLoopTimer();
+      render3dArm();
+    }
+  } finally {
+    setSwitchBusy(swId, false);
+    await refreshStateNow();
+  }
+}
+
+async function onTeachDragToggle(turnOn) {
+  const swId = 'sw-teach-drag';
+  const lblId = 'sw-lbl-teach-drag';
+  if (turnOn) {
+    const dm = val('teach-drag-mode');
+    if (!confirm(`⚠️ 即将进入【人手拖动机械臂】模式 (${dm})\n\n请务必先确认：\n1. 双手已扶稳机械臂本体，防止进入/退出时下坠或晃动；\n2. 周围无碰撞遮挡、机械臂无报错；\n3. 拖动完成后请关闭本滑块或关闭「人手标定」。\n\n确认进入吗？`)) {
+      setSwitchVisual(swId, lblId, false);
+      return;
+    }
+    setSwitchBusy(swId, true);
+    try {
+      await teachSetMode('hand_drag', true);
+    } finally {
+      setSwitchBusy(swId, false);
+      await refreshStateNow();
+    }
+  } else {
+    setSwitchBusy(swId, true);
+    try {
+      await teachSetMode('idle', true);
+    } finally {
+      setSwitchBusy(swId, false);
+      await refreshStateNow();
+    }
+  }
+}
+
+async function onTeachSmToggle(turnOn) {
+  const swId = 'sw-teach-sm';
+  const lblId = 'sw-lbl-teach-sm';
+  if (turnOn) {
+    if (!confirm('⚠️ 即将开启【SpaceMouse 节点】\n\n系统会先安全退出人手拖动（如已开启），再拉起 spacemouse 节点。\n注意：需确认 spacenavd 已启动，且操作时必须按住左键死手开关。\n\n确认开启吗？')) {
+      setSwitchVisual(swId, lblId, false);
+      return;
+    }
+    setSwitchBusy(swId, true);
+    try {
+      await teachSetMode('spacemouse', true);
+    } finally {
+      setSwitchBusy(swId, false);
+      await refreshStateNow();
+    }
+  } else {
+    setSwitchBusy(swId, true);
+    try {
+      await teachSetMode('idle', true);
+    } finally {
+      setSwitchBusy(swId, false);
+      await refreshStateNow();
+    }
+  }
+}
+
+async function teachStartSession() {
+  const r = await postJson('/api/teach/control', {
+    action: 'start_session',
+    session_name: val('teach-session'),
+  });
+  toast(r.message || '', !r.ok);
+  if (r.teach) renderTeachState(r.teach);
+}
+async function teachStopSession() {
+  const r = await postJson('/api/teach/control', { action: 'stop_session' });
+  toast(r.message || '', !r.ok);
+  if (r.teach) renderTeachState(r.teach);
+}
+async function teachSetMode(mode, skipConfirm = false) {
+  if (!skipConfirm && mode === 'hand_drag') {
+    const dm = val('teach-drag-mode');
+    if (!confirm(`⚠️ 即将进入【人手拖动机械臂】模式 (${dm})\n\n请务必先确认：\n1. 双手已扶稳机械臂本体，防止进入/退出时下坠或晃动；\n2. 周围无碰撞遮挡、机械臂无报错；\n3. 拖动完成后请关闭滑块。\n\n确认进入吗？`)) {
+      return;
+    }
+  } else if (!skipConfirm && mode === 'spacemouse') {
+    if (!confirm('⚠️ 即将切换至【SpaceMouse 操控】模式\n\n系统会先安全退出人手拖动（如已开启），再拉起 spacemouse 节点。\n注意：需确认 spacenavd 已启动，且操作时必须按住左键死手开关。\n\n确认切换吗？')) {
+      return;
+    }
+  }
+  const r = await postJson('/api/teach/mode', {
+    mode,
+    drag_mode: val('teach-drag-mode'),
+    singular_wall: true,
+    force: mode === 'idle',
+  });
+  toast(r.message || '', !r.ok);
+  if (r.teach) renderTeachState(r.teach);
+}
+async function teachAddCheckpoint() {
+  const r = await postJson('/api/teach/control', {
+    action: 'add_checkpoint',
+    motion_type: val('teach-motion'),
+    tool_action: val('teach-note') || 'none',
+  });
+  toast(r.message || '', !r.ok);
+  if (r.teach) renderTeachState(r.teach);
+}
+async function teachSetEndpoint() {
+  const r = await postJson('/api/teach/control', {
+    action: 'set_endpoint',
+    motion_type: val('teach-motion'),
+    tool_action: val('teach-note') || 'none',
+  });
+  toast(r.message || '', !r.ok);
+  if (r.teach) renderTeachState(r.teach);
+}
+async function teachDeleteEndpoint() {
+  const r = await postJson('/api/teach/control', { action: 'delete_endpoint' });
+  toast(r.message || '', !r.ok);
+  if (r.teach) renderTeachState(r.teach);
+}
+async function teachDeleteCheckpoint(index) {
+  const r = await postJson('/api/teach/control', { action: 'delete_checkpoint', index });
+  toast(r.message || '', !r.ok);
+  if (r.teach) renderTeachState(r.teach);
+}
+async function teachClearAll() {
+  if (!confirm('确认清空当前全部检查点与终点？')) return;
+  const r = await postJson('/api/teach/control', { action: 'clear_all' });
+  toast(r.message || '', !r.ok);
+  if (r.teach) renderTeachState(r.teach);
+}
+async function teachSaveWaypoints() {
+  const r = await postJson('/api/teach/control', {
+    action: 'save_waypoints',
+    session_name: val('teach-session'),
+  });
+  toast(r.message || '', !r.ok);
+  if (r.teach) renderTeachState(r.teach);
+  await refreshStateNow();
+  if (r.ok && r.dir) {
+    switchSideTab('files');
+    await openTrajectoryFile(r.dir);
+  }
+}
+async function teachPreviewWaypoint(kind, index) {
+  if (!lastTeachState) return;
+  const wp = (kind === 'end') ? lastTeachState.endpoint : (lastTeachState.checkpoints || [])[index];
+  if (!wp || !Array.isArray(wp.joints_rad)) return;
+  const r = await postJson('/api/ghost/set', {
+    joints_rad: wp.joints_rad,
+    label: `标定点 ${wp.name || ''}`,
+  });
+  if (r.ok && $('btn-teach-resume-loop')) {
+    $('btn-teach-resume-loop').style.display = 'inline-block';
+  }
+  toast(r.message || '', !r.ok);
+}
+async function resumeTeachLoop() {
+  await clearApiGhost();
+  if ($('btn-teach-resume-loop')) $('btn-teach-resume-loop').style.display = 'none';
+  vizState.teachLoopEnabled = true;
+  if ($('teach-loop-chk')) $('teach-loop-chk').checked = true;
+  ensureTeachLoopTimer();
+  render3dArm();
+}
+function switchSideTab(tab) {
+  ['teach', 'files', 'fk'].forEach(k => {
+    if ($('stab-' + k)) $('stab-' + k).classList.toggle('active', k === tab);
+    if ($('stab-btn-' + k)) $('stab-btn-' + k).classList.toggle('active', k === tab);
+  });
+  if (tab === 'files') renderTrajectoryFileList(lastTrajectories);
+  ensureFileLoopTimer();
+  ensureTeachLoopTimer();
+  render3dArm();
+}
+
+let lastTrajectories = [];
+let openedFileDir = '';
+function renderTrajectoryFileList(trs) {
+  lastTrajectories = Array.isArray(trs) ? trs : [];
+  const cntEl = $('files-count-lbl');
+  if (cntEl) cntEl.textContent = `${lastTrajectories.length} 个文件`;
+  const box = $('files-list-body');
+  if (!box) return;
+  if (!lastTrajectories.length) {
+    box.innerHTML = '<div class="sub" style="text-align:center;padding:12px;">暂无轨迹文件，请在「人手标定」保存点位</div>';
+    return;
+  }
+  box.innerHTML = lastTrajectories.map(t => {
+    const pEsc = JSON.stringify(String(t.path || '')).replace(/"/g, '&quot;');
+    const stBadge = t.has_planned
+      ? `<span class="file-badge-ok">✓ 已规划${t.num_samples ? ' ' + t.num_samples + '帧' : ''}${t.duration_sec !== null && t.duration_sec !== undefined ? ' · ' + fmt(t.duration_sec, 1) + 's' : ''}</span>`
+      : '<span class="file-badge-warn">⚠ 待规划</span>';
+    return `<div class="traj-file-item" title="双击打开查看标定点与虚拟轨迹" ondblclick="openTrajectoryFile(${pEsc})">
+      <div style="min-width:0;flex:1;">
+        <div class="traj-file-name">📄 ${t.name}</div>
+        <div class="traj-file-meta">${t.waypoint_count ?? '?'} 点 · ${stBadge}${t.saved_at ? ' · ' + t.saved_at : ''}</div>
+      </div>
+      <button class="sm" onclick="event.stopPropagation(); openTrajectoryFile(${pEsc})">打开</button>
+    </div>`;
+  }).join('');
+}
+
+async function openTrajectoryFile(dir) {
+  if (!dir) return;
+  openedFileDir = dir;
+  const r = await fetch(`/api/trajectory/preview?dir=${encodeURIComponent(dir)}`).then(x => x.json());
+  if (!r.ok) {
+    toast(r.message || '打开轨迹文件失败', true);
+    return;
+  }
+  $('files-list-view').style.display = 'none';
+  $('files-detail-view').style.display = 'block';
+  $('fd-name').textContent = `📄 ${r.name}`;
+
+  const pm = (r.meta && r.meta.plan_metrics) || {};
+  const hasPlan = !!r.has_planned && Array.isArray(r.frames) && r.frames.length > 0;
+  $('fd-plan-bar').style.display = hasPlan ? 'none' : 'block';
+  $('fd-replay-btn').disabled = !hasPlan;
+
+  if (hasPlan) {
+    const dur = r.duration_sec !== null && r.duration_sec !== undefined ? fmt(r.duration_sec, 2) + 's' : '--';
+    const minZ = pm.min_z_m !== undefined ? fmt(pm.min_z_m * 1000, 1) + 'mm' : '--';
+    const arch = pm.auto_arch_replans !== undefined ? pm.auto_arch_replans : '--';
+    $('fd-metrics').textContent = `✓ 已生成规划 CSV | 总帧=${r.total_frames} (预览${r.frames.length}帧) | 时长=${dur} | 最低Z=${minZ} | 自动拱门=${arch}`;
+    $('fd-metrics').style.color = '#86efac';
+  } else {
+    $('fd-metrics').textContent = '⚠ 尚未生成 planned_trajectory_data.csv（点击下方按钮立即计算 S 曲线）';
+    $('fd-metrics').style.color = '#fcd34d';
+  }
+
+  const wps = Array.isArray(r.waypoints) ? r.waypoints : [];
+  $('fd-wp-tbody').innerHTML = wps.length
+    ? wps.map((wp, idx) => {
+        const isEnd = wp.role === 'end' || (idx === wps.length - 1 && wps.length > 1);
+        const xyz = Array.isArray(wp.tcp_mm) ? wp.tcp_mm.map(v => fmt(v, 0)).join(',') : '--';
+        const nameCol = isEnd
+          ? `<span style="color:#f87171;font-weight:700;">◎ ${wp.name}</span>`
+          : `<span style="color:#38bdf8;font-weight:600;">${wp.name}</span>`;
+        const mTxt = wp.motion_type === 'linear_scurve' ? '直线' : '关节';
+        return `<tr${isEnd ? ' style="background:rgba(239,68,68,0.10);"' : ''}>
+          <td>${nameCol}</td>
+          <td style="font-family:var(--mono);">${xyz}</td>
+          <td>${mTxt}</td>
+          <td><button class="sm" onclick="previewFileWaypoint(${idx})">虚影</button></td>
+        </tr>`;
+      }).join('')
+    : '<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:8px;">无标定点数据</td></tr>';
+
+  vizState.filePreview = {
+    name: r.name,
+    path: dir,
+    hasPlanned: hasPlan,
+    frames: r.frames || [],
+    waypoints: wps,
+    totalFrames: r.total_frames || 0,
+  };
+  vizState.fileLoopIdx = 0;
+  vizState.fileLoopEnabled = true;
+  if ($('fd-loop-chk')) $('fd-loop-chk').checked = true;
+  const scrub = $('fd-scrub');
+  if (scrub) {
+    scrub.max = Math.max(0, (r.frames || []).length - 1);
+    scrub.value = 0;
+  }
+  if ($('fd-frame-lbl')) $('fd-frame-lbl').textContent = hasPlan ? `1/${r.frames.length}` : '0/0';
+  stopTeachLoopTimer();
+  ensureFileLoopTimer();
+  render3dArm();
+}
+
+function closeTrajectoryFile() {
+  stopFileLoopTimer();
+  vizState.filePreview = null;
+  openedFileDir = '';
+  if ($('files-detail-view')) $('files-detail-view').style.display = 'none';
+  if ($('files-list-view')) $('files-list-view').style.display = 'block';
+  renderTrajectoryFileList(lastTrajectories);
+  ensureTeachLoopTimer();
+  render3dArm();
+}
+
+async function planOpenedTrajectory() {
+  if (!openedFileDir) return;
+  const r = await postJson('/api/trajectory/plan', { dir: openedFileDir });
+  toast(r.message || '', !r.ok);
+  await refreshStateNow();
+  if (r.ok) await openTrajectoryFile(openedFileDir);
+}
+
+function previewFileWaypoint(idx) {
+  if (!vizState.filePreview || !vizState.filePreview.waypoints) return;
+  const wp = vizState.filePreview.waypoints[idx];
+  if (!wp || !Array.isArray(wp.q)) return;
+  vizState.fileLoopEnabled = false;
+  if ($('fd-loop-chk')) $('fd-loop-chk').checked = false;
+  stopFileLoopTimer();
+  postJson('/api/ghost/set', { joints_rad: wp.q, label: `${vizState.filePreview.name} · ${wp.name}` })
+    .then(r => toast(r.message || '', !r.ok));
+}
+
+function onFileLoopToggle() {
+  vizState.fileLoopEnabled = !!($('fd-loop-chk') && $('fd-loop-chk').checked);
+  if (vizState.fileLoopEnabled) {
+    if (vizState.apiGhost) clearApiGhost();
+    ensureFileLoopTimer();
+  } else {
+    stopFileLoopTimer();
+  }
+  render3dArm();
+}
+function onFileLoopSpeed() {
+  const v = parseInt(val('fd-loop-spd'), 10);
+  vizState.fileLoopSpeed = (Number.isFinite(v) && v >= 1) ? v : 2;
+}
+function onFileScrub(v) {
+  vizState.fileLoopIdx = Math.max(0, parseInt(v, 10) || 0);
+  const n = (vizState.filePreview && vizState.filePreview.frames) ? vizState.filePreview.frames.length : 0;
+  if ($('fd-frame-lbl')) $('fd-frame-lbl').textContent = n ? `${Math.min(n, vizState.fileLoopIdx + 1)}/${n}` : '0/0';
+  render3dArm();
+}
+async function replayOpenedFile() {
+  if (!openedFileDir || !vizState.filePreview || !vizState.filePreview.hasPlanned) return;
+  const spd = num('fd-replay-spd') || 0.2;
+  if (!confirm(`⚠️ 即将按【${spd}x 倍速】回放轨迹：\n${vizState.filePreview.name}\n\n请确认 orchestrator 已开启、急停在手边且机械臂周围清空！`)) {
+    return;
+  }
+  const r = await postJson('/api/trajectory/replay', {
+    action: 'play',
+    trajectory_dir: openedFileDir,
+    speed_scale: spd,
+  });
+  toast(r.message || '', !r.ok);
+}
+function onTeachLoopToggle() {
+  vizState.teachLoopEnabled = !!($('teach-loop-chk') && $('teach-loop-chk').checked);
+  if (vizState.teachLoopEnabled) {
+    rebuildTeachGhostPlan();
+    ensureTeachLoopTimer();
+  } else {
+    stopTeachLoopTimer();
+  }
+  render3dArm();
+}
+function onTeachLoopSpeed() {
+  const v = parseInt(val('teach-loop-spd'), 10);
+  vizState.teachLoopSpeed = (Number.isFinite(v) && v >= 1) ? v : 2;
+}
+function renderTeachState(t) {
+  if (!t) return;
+  lastTeachState = t;
+  const active = !!t.active;
+  const locked = !!t.endpoint_locked;
+  const mode = t.control_mode || 'idle';
+  const cps = Array.isArray(t.checkpoints) ? t.checkpoints : [];
+  const ep = t.endpoint || null;
+
+  const badge = $('teach-status-badge');
+  if (!active) {
+    badge.innerHTML = '<span class="led-dot"></span>未开启';
+    setMiniLed(badge, '', '');
+  } else if (mode === 'hand_drag') {
+    badge.innerHTML = '<span class="led-dot lit-warn"></span>人手拖动中（请扶稳）';
+    setMiniLed(badge, 'is-lit-warn', 'lit-warn');
+  } else if (mode === 'spacemouse') {
+    badge.innerHTML = '<span class="led-dot lit-blue"></span>SpaceMouse 操控中';
+    setMiniLed(badge, 'is-lit-blue', 'lit-blue');
+  } else {
+    badge.innerHTML = '<span class="led-dot lit-ok"></span>标定中·已锁臂';
+    setMiniLed(badge, 'is-lit', 'lit-ok');
+  }
+  setLitState($('teach-section-box'), active ? (mode === 'hand_drag' ? 'is-lit-warn' : (mode === 'spacemouse' ? 'is-lit-blue' : 'is-lit')) : 'is-off');
+
+  const smProc = (lastProcesses && lastProcesses.spacemouse) || {};
+  const smRunning = !!smProc.running || !!lastOnlineState.spacemouse_node;
+  const dragOn = active && !!t.drag_active && mode === 'hand_drag';
+  setLitState($('row-teach-drag'), dragOn ? 'is-lit-warn' : 'is-off');
+  setLed($('led-teach-drag'), dragOn ? 'lit-warn' : '');
+  setLitState($('row-teach-sm'), smRunning ? 'is-lit-blue' : 'is-off');
+  setLed($('led-teach-sm'), smRunning ? 'lit-blue' : '');
+  const loopOn = !!vizState.teachLoopEnabled && (cps.length > 0 || ep !== null);
+  setLitState($('teach-loop-bar'), loopOn ? 'is-lit-warn' : 'is-off');
+
+  if (!inFlightSwitches.has('sw-teach-session')) {
+    setSwitchVisual('sw-teach-session', 'sw-lbl-teach-session', active, false);
+  }
+  if (!inFlightSwitches.has('sw-teach-drag')) {
+    setSwitchVisual('sw-teach-drag', 'sw-lbl-teach-drag', dragOn, !active);
+  }
+  if (!inFlightSwitches.has('sw-teach-sm')) {
+    setSwitchVisual('sw-teach-sm', 'sw-lbl-teach-sm', smRunning, !active);
+  }
+  if ($('sub-teach-drag')) {
+    $('sub-teach-drag').textContent = dragOn ? `拖动中 · ${t.drag_mode || 'multi_6d'}` : '已锁臂';
+    $('sub-teach-drag').style.color = dragOn ? '#fcd34d' : '';
+  }
+  if ($('sub-teach-sm')) {
+    $('sub-teach-sm').textContent = smProc.running ? `运行中 · pid=${smProc.pid}` : (smRunning ? '外部节点在线' : '未运行');
+    $('sub-teach-sm').style.color = smRunning ? '#93c5fd' : '';
+  }
+  if ($('teach-drag-mode')) $('teach-drag-mode').disabled = dragOn;
+  $('btn-teach-cp').disabled = !active || locked;
+  $('btn-teach-end').disabled = !active || locked;
+  $('btn-teach-del-end').disabled = !active || !locked;
+  $('btn-teach-save').disabled = !(cps.length > 0 || ep !== null);
+  $('btn-teach-clear').disabled = !(cps.length > 0 || ep !== null);
+  $('teach-lock-banner').style.display = (active && locked) ? 'block' : 'none';
+  $('teach-count-lbl').textContent = `检查点: ${cps.length} | 终点: ${ep ? '已锁定' : '未标定'}`;
+  $('teach-saved-dir').textContent = t.last_saved_dir ? `已存: ${t.last_saved_dir.split('/').pop()}` : '';
+
+  const tb = $('teach-wp-tbody');
+  if (cps.length === 0 && !ep) {
+    tb.innerHTML = `<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:8px;">${active ? '请移动机械臂后点击「＋ 标定检查点」或「◎ 标定终点」' : '请先开启「人手标定」后按顺序标定检查点与终点'}</td></tr>`;
+    return;
+  }
+  const rows = [];
+  cps.forEach((cp, idx) => {
+    const xyz = (cp.tcp_mm || []).map(v => fmt(v, 0)).join(',');
+    rows.push(`<tr>
+      <td><span style="color:#38bdf8;font-weight:600;">${cp.name || ('CP' + (idx + 1))}</span></td>
+      <td style="font-family:var(--mono);">${xyz}</td>
+      <td>${cp.motion_type === 'linear_scurve' ? '直线' : '关节'}</td>
+      <td style="white-space:nowrap;">
+        <button class="sm" onclick="teachPreviewWaypoint('cp', ${idx})">虚影</button>
+        <button class="danger sm" onclick="teachDeleteCheckpoint(${idx})">删除</button>
+      </td>
+    </tr>`);
+  });
+  if (ep) {
+    const xyz = (ep.tcp_mm || []).map(v => fmt(v, 0)).join(',');
+    rows.push(`<tr style="background:rgba(239,68,68,0.10);">
+      <td><span style="color:#f87171;font-weight:700;">◎ ${ep.name || '终点'}</span></td>
+      <td style="font-family:var(--mono);">${xyz}</td>
+      <td>${ep.motion_type === 'linear_scurve' ? '直线' : '关节'}</td>
+      <td style="white-space:nowrap;">
+        <button class="sm" onclick="teachPreviewWaypoint('end', 0)">虚影</button>
+        <button class="danger sm" onclick="teachDeleteEndpoint()">删除</button>
+      </td>
+    </tr>`);
+  }
+  tb.innerHTML = rows.join('');
+}
 async function trajReplay(action) {
   const dir = val('tr-list');
   const r = await postJson('/api/trajectory/replay', {
@@ -1011,26 +2506,104 @@ function renderState(s) {
   setBadge('b-tool', on.tool_manager);
   setBadge('b-orch', on.orchestrator);
   setBadge('b-rec', on.data_recorder);
-  setBadge('b-sm', on.spacemouse || on.spacemouse_node);
+  setBadge('b-sm', on.spacemouse || on.spacenav_node || on.spacemouse_node);
+  const bm = $('b-motion');
+  bm.classList.toggle('danger', !!on.motion_cmd_active);
+  bm.classList.remove('on');
+  bm.innerHTML = `<span class="dot"></span>${on.motion_cmd_active ? '⚠️ 运动话题活跃' : '运动话题: 静默'}`;
   $('b-disk').textContent = `磁盘: ${fmt(s.disk_free_gib, 1)} GiB`;
 
   const ts = s.tool_state || {};
   $('b-active-tool').textContent = `工具: ${ts.active_tool_id || '--'}`;
   $('b-active-tool').classList.toggle('on', !!ts.state_valid);
+  const qlLit = !!(ts.state_valid && ts.quicklink_locked && ts.quicklink_power_on);
+  setLitState($('card-quicklink'), qlLit ? 'is-lit' : 'is-off');
+  setLed($('led-card-quicklink'), qlLit ? 'lit-ok' : '');
+  setLitState($('card-suction'), ts.suction_attached ? 'is-lit' : 'is-off');
+  setLed($('led-card-suction'), ts.suction_attached ? 'lit-ok' : '');
+  setLitState($('card-gripper'), ts.gripper_grasped ? 'is-lit' : 'is-off');
+  setLed($('led-card-gripper'), ts.gripper_grasped ? 'lit-ok' : '');
+  setLitState($('card-screwdriver'), ts.screwdriver_running ? 'is-lit-warn' : 'is-off');
+  setLed($('led-card-screwdriver'), ts.screwdriver_running ? 'lit-warn' : '');
+  setLitState($('card-replay'), on.orchestrator ? 'is-lit-warn' : 'is-off');
+  setLed($('led-card-replay'), on.orchestrator ? 'lit-warn' : '');
   $('ql-status').textContent = `锁紧: ${ts.quicklink_locked ? '已锁' : '未锁'} · 供电: ${ts.quicklink_power_on ? '24V ON' : 'OFF'} · ${ts.state_valid ? '在线' : '离线'}`;
   $('suc-val').textContent = ts.suction_vacuum_kpa === null ? '-- kPa' : `${fmt(ts.suction_vacuum_kpa, 1)} kPa (${ts.suction_attached ? '已吸附' : '空'})`;
   $('grp-val').textContent = ts.gripper_position === null ? '-- mm' : `${fmt(ts.gripper_position, 1)} mm (${ts.gripper_grasped ? '夹紧' : '自由'})`;
   $('scr-val').textContent = ts.screwdriver_running ? 'RUNNING' : 'STOPPED';
-  $('scr-val').style.color = ts.screwdriver_running ? '#22c55e' : '#94a3b8';
+  $('scr-val').style.color = ts.screwdriver_running ? '#4ade80' : '#4f5f72';
 
   const procs = s.processes || {};
+  lastProcesses = procs;
+  lastOnlineState = on;
+  const procOnlineMap = {
+    rm_driver: !!on.robot,
+    data_recorder: !!on.data_recorder,
+    cameras: false,
+    tool_manager: !!on.tool_manager,
+    spacenav: !!(on.spacenav_node || on.spacemouse),
+    spacemouse: !!on.spacemouse_node,
+    orchestrator: !!on.orchestrator,
+  };
+  const procLitStyle = {
+    rm_driver: ['is-lit', 'lit-ok'],
+    data_recorder: ['is-lit', 'lit-ok'],
+    cameras: ['is-lit', 'lit-ok'],
+    tool_manager: ['is-lit-warn', 'lit-warn'],
+    spacenav: ['is-lit-blue', 'lit-blue'],
+    spacemouse: ['is-lit-blue', 'lit-blue'],
+    orchestrator: ['is-lit-warn', 'lit-warn'],
+  };
+  if (!spacenavBtnBusy) {
+    const snConnected = !!(
+      (procs.spacenav && procs.spacenav.running) ||
+      (procs.spacemouse && procs.spacemouse.running) ||
+      on.spacenav_node
+    );
+    const labelHtml = snConnected
+      ? '<span class="led-dot lit-ok"></span>断开 SpaceMouse'
+      : '<span class="led-dot"></span>连接 SpaceMouse';
+    [$('btn-connect-sm'), $('btn-sm-tab-connect')].forEach(btn => {
+      if (!btn) return;
+      btn.innerHTML = labelHtml;
+      btn.classList.remove('primary', 'ok', 'btn-state-off', 'btn-state-lit', 'btn-state-lit-blue');
+      btn.classList.add(snConnected ? 'btn-state-lit' : 'btn-state-off');
+    });
+  }
+  setLitState($('sm-conn-bar'), (on.spacenavd_active && on.spacenav_node) ? 'is-lit-blue' : 'is-off');
+  setMiniLed($('led-spnavd'), on.spacenavd_active ? 'is-lit' : '', on.spacenavd_active ? 'lit-ok' : '');
+  setMiniLed($('led-spnode'), on.spacenav_node ? 'is-lit-blue' : '', on.spacenav_node ? 'lit-blue' : '');
+  setMiniLed($('led-spstream'), on.spacemouse ? 'is-lit' : '', on.spacemouse ? 'lit-ok' : '');
   Object.keys(procs).forEach(k => {
     const p = procs[k];
+    const isOn = !!(p.running || procOnlineMap[k]);
+    const st = procLitStyle[k] || ['is-lit', 'lit-ok'];
+    setLitState($('pi-' + k), isOn ? st[0] : 'is-off');
+    setLed($('led-proc-' + k), isOn ? st[1] : '');
     const el = $('pm-' + k);
-    if (!el) return;
-    el.textContent = p.running ? `运行中 · pid=${p.pid}` : (p.exit_code !== null ? `已退出 (code=${p.exit_code})` : '未运行');
-    el.style.color = p.running ? '#4ade80' : '#8b9bb0';
+    if (el) {
+      if (p.running) {
+        el.textContent = `运行中 · pid=${p.pid}`;
+        el.style.color = '#86efac';
+      } else if (procOnlineMap[k]) {
+        el.textContent = '外部节点在线（未由 UI 托管）';
+        el.style.color = '#93c5fd';
+      } else if (p.exit_code !== null) {
+        el.textContent = `已退出 (code=${p.exit_code})`;
+        el.style.color = '#4f5f72';
+      } else {
+        el.textContent = '未运行';
+        el.style.color = '#4f5f72';
+      }
+    }
+    const swId = 'sw-proc-' + k;
+    if (!inFlightSwitches.has(swId)) {
+      setSwitchVisual(swId, 'sw-lbl-proc-' + k, isOn, false);
+    }
   });
+
+  if (s.ros_graph) renderRosGraph(s.ros_graph);
+  update3dState(s);
 
   // Joints & TCP & 6-axis force
   const rb = s.robot || {};
@@ -1038,6 +2611,7 @@ function renderState(s) {
     const el = $('jv-' + i);
     el.textContent = v === null ? '--' : `${fmt(v, 1)}°`;
     el.classList.toggle('nan', v === null);
+    setLitState($('jb-' + i), v !== null ? 'is-lit' : 'is-off');
   });
   const tp = rb.tcp_pose || {};
   $('tcp-xyz').textContent = tp.x === null ? 'TCP XYZ: --' : `TCP: (${fmt(tp.x,3)}, ${fmt(tp.y,3)}, ${fmt(tp.z,3)}) m`;
@@ -1047,10 +2621,14 @@ function renderState(s) {
     $('fz-' + i).textContent = fmt((rb.force_zero || [])[i], 3);
   }
 
-  // SpaceMouse live bars
+  // SpaceMouse live bars & physical button LEDs
   const sm = s.spacemouse || {};
+  const smAlive = !!(on.spacemouse || on.spacenav_node);
   const btns = sm.buttons || [];
-  $('sm-btn-led').textContent = btns.length ? `按钮: L=${btns[0]||0} R=${btns[1]||0}` : '按钮: --';
+  const lDown = smAlive && !!btns[0];
+  const rDown = smAlive && !!btns[1];
+  setMiniLed($('sm-btn-l'), lDown ? 'is-lit' : '', lDown ? 'lit-ok' : '');
+  setMiniLed($('sm-btn-r'), rDown ? 'is-lit-warn' : '', rDown ? 'lit-warn' : '');
   (sm.twist || []).forEach((v, i) => {
     const c = Math.max(-1, Math.min(1, v || 0));
     const fill = $('bf-' + i);
@@ -1062,14 +2640,18 @@ function renderState(s) {
       fill.style.width = (-c * 50) + '%';
     }
     $('bv-' + i).textContent = fmt(c, 2);
+    const barActive = smAlive && Math.abs(c) >= 0.01;
+    setLitState($('sm-bar-row-' + i), barActive ? 'is-lit' : 'is-off');
   });
 
   // Recorder
   const rc = s.recorder_status || {};
+  setLitState($('card-recorder'), rc.is_recording ? 'is-lit-danger' : (on.data_recorder ? 'is-lit' : 'is-off'));
+  setLed($('led-card-recorder'), rc.is_recording ? 'lit-danger' : (on.data_recorder ? 'lit-ok' : ''));
   $('rec-meta').textContent = rc.is_recording
-    ? `录制中 · 帧=${rc.synced_frames_written} · 图=${rc.camera_msgs_written} · 丢=${rc.dropped_or_partial_frames}`
-    : `录制状态: ${rc.status_text || 'IDLE'}`;
-  $('rec-path').textContent = `当前目录: ${rc.active_bag_path || '--'}`;
+    ? `录制中 · 时长=${fmt(rc.duration_sec, 1)}s · 遥测=${fmt(rc.robot_state_hz, 1)}Hz`
+    : `录制状态: ${rc.status_text || 'IDLE'} · 遥测=${rc.robot_state_online ? fmt(rc.robot_state_hz, 1) + 'Hz' : '离线'}`;
+  $('rec-path').textContent = `当前目录: ${rc.active_bag_path || rc.bag_path || '--'}`;
 
   // Gravity table
   $('grav-tbody').innerHTML = (s.gravity_profiles || []).map(g =>
@@ -1081,16 +2663,25 @@ function renderState(s) {
     </tr>`
   ).join('');
 
-  // Trajectories dropdown (update only when changed)
+  // Trajectories dropdown & file browser list (update only when changed)
   const trs = s.trajectories || [];
-  const sig = trs.map(t => t.path + ':' + t.waypoint_count).join('|');
+  const sig = trs.map(t => `${t.path}:${t.waypoint_count}:${t.has_planned ? 1 : 0}:${t.num_samples ?? ''}`).join('|');
   if (sig !== lastTrajSig) {
     lastTrajSig = sig;
+    renderTrajectoryFileList(trs);
     const prev = $('tr-list').value;
     $('tr-list').innerHTML = trs.length
       ? trs.map(t => `<option value="${t.path}">${t.name} (${t.waypoint_count ?? '?'} 点)</option>`).join('')
       : '<option value="">(暂无已保存轨迹)</option>';
     if (prev) $('tr-list').value = prev;
+    const vzSel = $('vz-tr-list');
+    if (vzSel) {
+      const prevVz = vzSel.value;
+      vzSel.innerHTML = trs.length
+        ? trs.map(t => `<option value="${t.path}">${t.name} (${t.waypoint_count ?? '?'} 点${t.has_planned ? '·含规划' : ''})</option>`).join('')
+        : '<option value="">(暂无已保存轨迹)</option>';
+      if (prevVz) vzSel.value = prevVz;
+    }
   }
 
   // Event log
@@ -1100,6 +2691,7 @@ function renderState(s) {
   lb.innerHTML = evs.slice().reverse().map(e =>
     `<div class="ev-${e.level}">[${e.time}] ${e.message}</div>`
   ).join('');
+  if (s.teach) renderTeachState(s.teach);
 }
 
 function connectSse() {
@@ -1115,7 +2707,1037 @@ function connectSse() {
   };
 }
 
+// ============================================================================
+// Offline 3D RM65-6FB Forward/Inverse Kinematics & Ghost Future Pose Visualizer
+// Exact joint chain copied from rm_description/urdf/rm_65_6fb.urdf (d6=0.161 m)
+// ============================================================================
+const RM65_6FB_JOINTS = [
+  { name: 'J1', xyz: [0, 0, 0.2405], rpy: [0, 0, 0], lo: -3.106, hi: 3.106 },
+  { name: 'J2', xyz: [0, 0, 0], rpy: [-1.57079265345464, -1.57079265358979, 3.14159265345464], lo: -2.2689, hi: 2.2689 },
+  { name: 'J3', xyz: [0.256, 0, 0], rpy: [0, 0, 1.5708], lo: -2.356, hi: 2.356 },
+  { name: 'J4', xyz: [0, -0.21, 0], rpy: [1.5708, 0, 0], lo: -3.106, hi: 3.106 },
+  { name: 'J5', xyz: [0, 0, 0], rpy: [-1.5708, 0, 0], lo: -2.234, hi: 2.234 },
+  { name: 'J6', xyz: [0, -0.161, 0], rpy: [1.5708, 0, 0], lo: -6.28, hi: 6.28 },
+];
+
+function mat4Identity() {
+  return [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
+}
+function mat4Mul(a, b) {
+  const o = new Array(16).fill(0);
+  for (let r = 0; r < 4; r++) {
+    for (let c = 0; c < 4; c++) {
+      o[r*4+c] = a[r*4]*b[c] + a[r*4+1]*b[4+c] + a[r*4+2]*b[8+c] + a[r*4+3]*b[12+c];
+    }
+  }
+  return o;
+}
+function mat4FromOriginRpy(xyz, rpy) {
+  const [r, p, y] = rpy;
+  const cr = Math.cos(r), sr = Math.sin(r);
+  const cp = Math.cos(p), sp = Math.sin(p);
+  const cy = Math.cos(y), sy = Math.sin(y);
+  return [
+    cy*cp, cy*sp*sr - sy*cr, cy*sp*cr + sy*sr, xyz[0],
+    sy*cp, sy*sp*sr + cy*cr, sy*sp*cr - cy*sr, xyz[1],
+    -sp,   cp*sr,            cp*cr,            xyz[2],
+    0,     0,                0,                1,
+  ];
+}
+function mat4RotZ(th) {
+  const c = Math.cos(th), s = Math.sin(th);
+  return [c,-s,0,0, s,c,0,0, 0,0,1,0, 0,0,0,1];
+}
+function mat4Pos(T) { return [T[3], T[7], T[11]]; }
+function mat4AxisZ(T) { return [T[2], T[6], T[10]]; }
+function mat4ToQuat(T) {
+  const m00=T[0], m01=T[1], m02=T[2];
+  const m10=T[4], m11=T[5], m12=T[6];
+  const m20=T[8], m21=T[9], m22=T[10];
+  const tr = m00 + m11 + m22;
+  let x, y, z, w;
+  if (tr > 0) {
+    const S = Math.sqrt(tr + 1.0) * 2;
+    w = 0.25 * S; x = (m21 - m12) / S; y = (m02 - m20) / S; z = (m10 - m01) / S;
+  } else if (m00 > m11 && m00 > m22) {
+    const S = Math.sqrt(1.0 + m00 - m11 - m22) * 2;
+    w = (m21 - m12) / S; x = 0.25 * S; y = (m01 + m10) / S; z = (m02 + m20) / S;
+  } else if (m11 > m22) {
+    const S = Math.sqrt(1.0 + m11 - m00 - m22) * 2;
+    w = (m02 - m20) / S; x = (m01 + m10) / S; y = 0.25 * S; z = (m12 + m21) / S;
+  } else {
+    const S = Math.sqrt(1.0 + m22 - m00 - m11) * 2;
+    w = (m10 - m01) / S; x = (m02 + m20) / S; y = (m12 + m21) / S; z = 0.25 * S;
+  }
+  const n = Math.hypot(x, y, z, w) || 1;
+  return [x/n, y/n, z/n, w/n];
+}
+function cross3(a, b) {
+  return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+}
+function sub3(a, b) { return [a[0]-b[0], a[1]-b[1], a[2]-b[2]]; }
+function add3(a, b) { return [a[0]+b[0], a[1]+b[1], a[2]+b[2]]; }
+function mulMatVec3(T, v) {
+  return [
+    T[0]*v[0] + T[1]*v[1] + T[2]*v[2],
+    T[4]*v[0] + T[5]*v[1] + T[6]*v[2],
+    T[8]*v[0] + T[9]*v[1] + T[10]*v[2],
+  ];
+}
+function fkRm65(q, tcpOffset = [0, 0, 0]) {
+  let T = mat4Identity();
+  const points = [[0, 0, 0]];
+  const origins = [];
+  const axes = [];
+  for (let i = 0; i < 6; i++) {
+    const j = RM65_6FB_JOINTS[i];
+    T = mat4Mul(T, mat4FromOriginRpy(j.xyz, j.rpy));
+    T = mat4Mul(T, mat4RotZ(q[i]));
+    const p = mat4Pos(T);
+    points.push(p);
+    origins.push(p);
+    axes.push(mat4AxisZ(T));
+  }
+  const flangeT = T;
+  const flangePos = mat4Pos(flangeT);
+  const offWorld = mulMatVec3(flangeT, tcpOffset);
+  const tcpPos = add3(flangePos, offWorld);
+  const quat = mat4ToQuat(flangeT);
+
+  // Geometric 6x6 Jacobian at tcpPos
+  const J = Array.from({ length: 6 }, () => new Array(6).fill(0));
+  for (let i = 0; i < 6; i++) {
+    const z = axes[i];
+    const dp = sub3(tcpPos, origins[i]);
+    const lin = cross3(z, dp);
+    J[0][i] = lin[0]; J[1][i] = lin[1]; J[2][i] = lin[2];
+    J[3][i] = z[0];   J[4][i] = z[1];   J[5][i] = z[2];
+  }
+  return { points, flangeT, flangePos, tcpPos, quat, J };
+}
+function jacobiMinEigen6(A) {
+  const n = 6;
+  const M = A.map(row => row.slice());
+  for (let iter = 0; iter < 40; iter++) {
+    let p = 0, q = 1, maxOff = 0;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const v = Math.abs(M[i][j]);
+        if (v > maxOff) { maxOff = v; p = i; q = j; }
+      }
+    }
+    if (maxOff < 1e-10) break;
+    const app = M[p][p], aqq = M[q][q], apq = M[p][q];
+    const phi = 0.5 * Math.atan2(2 * apq, aqq - app);
+    const c = Math.cos(phi), s = Math.sin(phi);
+    for (let k = 0; k < n; k++) {
+      if (k !== p && k !== q) {
+        const mkp = M[k][p], mkq = M[k][q];
+        M[k][p] = M[p][k] = c * mkp - s * mkq;
+        M[k][q] = M[q][k] = s * mkp + c * mkq;
+      }
+    }
+    M[p][p] = c*c*app - 2*s*c*apq + s*s*aqq;
+    M[q][q] = s*s*app + 2*s*c*apq + c*c*aqq;
+    M[p][q] = M[q][p] = 0;
+  }
+  let minE = Infinity;
+  for (let i = 0; i < n; i++) minE = Math.min(minE, M[i][i]);
+  return Math.max(0, minE);
+}
+function computeSigmaMin(J) {
+  const JJT = Array.from({ length: 6 }, () => new Array(6).fill(0));
+  for (let r = 0; r < 6; r++) {
+    for (let c = 0; c < 6; c++) {
+      let s = 0;
+      for (let k = 0; k < 6; k++) s += J[r][k] * J[c][k];
+      JJT[r][c] = s;
+    }
+  }
+  return Math.sqrt(jacobiMinEigen6(JJT));
+}
+function solveLinear6(A, b) {
+  const n = 6;
+  const M = A.map((r, i) => r.slice().concat([b[i]]));
+  for (let i = 0; i < n; i++) {
+    let piv = i;
+    for (let r = i + 1; r < n; r++) {
+      if (Math.abs(M[r][i]) > Math.abs(M[piv][i])) piv = r;
+    }
+    if (Math.abs(M[piv][i]) < 1e-12) continue;
+    const tmp = M[i]; M[i] = M[piv]; M[piv] = tmp;
+    const d = M[i][i];
+    for (let c = i; c <= n; c++) M[i][c] /= d;
+    for (let r = 0; r < n; r++) {
+      if (r === i) continue;
+      const f = M[r][i];
+      for (let c = i; c <= n; c++) M[r][c] -= f * M[i][c];
+    }
+  }
+  return M.map(r => r[n]);
+}
+function mat3RotErrVec(R_des, R_cur) {
+  // 0.5 * (c0_cur x c0_des + c1_cur x c1_des + c2_cur x c2_des)
+  let ex = 0, ey = 0, ez = 0;
+  for (let k = 0; k < 3; k++) {
+    const cCur = [R_cur[k], R_cur[4+k], R_cur[8+k]];
+    const cDes = [R_des[k], R_des[4+k], R_des[8+k]];
+    const cr = cross3(cCur, cDes);
+    ex += cr[0]; ey += cr[1]; ez += cr[2];
+  }
+  return [0.5*ex, 0.5*ey, 0.5*ez];
+}
+function solveGhostDeltaIK(qStart, dxyz, tcpOffset = [0, 0, 0]) {
+  const fk0 = fkRm65(qStart, tcpOffset);
+  const pTarget = add3(fk0.tcpPos, dxyz);
+  const RTarget = fk0.flangeT;
+  const q = qStart.slice();
+  const lam2 = 0.002;
+  for (let it = 0; it < 20; it++) {
+    const fk = fkRm65(q, tcpOffset);
+    const ep = sub3(pTarget, fk.tcpPos);
+    const ew = mat3RotErrVec(RTarget, fk.flangeT);
+    const e = [ep[0], ep[1], ep[2], ew[0], ew[1], ew[2]];
+    if (Math.hypot(ep[0], ep[1], ep[2]) < 1e-5 && Math.hypot(ew[0], ew[1], ew[2]) < 1e-4) break;
+    const A = Array.from({ length: 6 }, () => new Array(6).fill(0));
+    for (let r = 0; r < 6; r++) {
+      for (let c = 0; c < 6; c++) {
+        let s = 0;
+        for (let k = 0; k < 6; k++) s += fk.J[r][k] * fk.J[c][k];
+        A[r][c] = s + (r === c ? lam2 : 0);
+      }
+    }
+    const y = solveLinear6(A, e);
+    for (let j = 0; j < 6; j++) {
+      let dq = 0;
+      for (let k = 0; k < 6; k++) dq += fk.J[k][j] * y[k];
+      dq = Math.max(-0.15, Math.min(0.15, dq));
+      q[j] = Math.max(RM65_6FB_JOINTS[j].lo, Math.min(RM65_6FB_JOINTS[j].hi, q[j] + dq));
+    }
+  }
+  return q;
+}
+
+function quatSlerp(qa, qb, t) {
+  let ax = qa[0], ay = qa[1], az = qa[2], aw = qa[3];
+  let bx = qb[0], by = qb[1], bz = qb[2], bw = qb[3];
+  let dot = ax*bx + ay*by + az*bz + aw*bw;
+  if (dot < 0) { dot = -dot; bx = -bx; by = -by; bz = -bz; bw = -bw; }
+  if (dot > 0.9995) {
+    const rx = ax + t*(bx-ax), ry = ay + t*(by-ay), rz = az + t*(bz-az), rw = aw + t*(bw-aw);
+    const n = Math.hypot(rx, ry, rz, rw) || 1;
+    return [rx/n, ry/n, rz/n, rw/n];
+  }
+  const th0 = Math.acos(Math.max(-1, Math.min(1, dot)));
+  const s0 = Math.sin(th0);
+  const w0 = Math.sin((1 - t) * th0) / s0;
+  const w1 = Math.sin(t * th0) / s0;
+  return [w0*ax + w1*bx, w0*ay + w1*by, w0*az + w1*bz, w0*aw + w1*bw];
+}
+function quatToMat4Rot(q) {
+  const [x, y, z, w] = q;
+  return [
+    1 - 2*(y*y + z*z), 2*(x*y - z*w), 2*(x*z + y*w), 0,
+    2*(x*y + z*w), 1 - 2*(x*x + z*z), 2*(y*z - x*w), 0,
+    2*(x*z - y*w), 2*(y*z + x*w), 1 - 2*(x*x + y*y), 0,
+    0, 0, 0, 1,
+  ];
+}
+function solveGhostPoseIK(qSeed, pTarget, RTarget, tcpOffset = [0, 0, 0]) {
+  const q = qSeed.slice();
+  const lam2 = 0.004;
+  for (let it = 0; it < 6; it++) {
+    const fk = fkRm65(q, tcpOffset);
+    const ep = sub3(pTarget, fk.tcpPos);
+    const ew = mat3RotErrVec(RTarget, fk.flangeT);
+    const e = [ep[0], ep[1], ep[2], ew[0], ew[1], ew[2]];
+    if (Math.hypot(ep[0], ep[1], ep[2]) < 1e-4 && Math.hypot(ew[0], ew[1], ew[2]) < 1e-3) break;
+    const A = Array.from({ length: 6 }, () => new Array(6).fill(0));
+    for (let r = 0; r < 6; r++) {
+      for (let c = 0; c < 6; c++) {
+        let s = 0;
+        for (let k = 0; k < 6; k++) s += fk.J[r][k] * fk.J[c][k];
+        A[r][c] = s + (r === c ? lam2 : 0);
+      }
+    }
+    const y = solveLinear6(A, e);
+    for (let j = 0; j < 6; j++) {
+      let dq = 0;
+      for (let k = 0; k < 6; k++) dq += fk.J[k][j] * y[k];
+      dq = Math.max(-0.18, Math.min(0.18, dq));
+      q[j] = Math.max(RM65_6FB_JOINTS[j].lo, Math.min(RM65_6FB_JOINTS[j].hi, q[j] + dq));
+    }
+  }
+  return q;
+}
+
+// Visualizer runtime state
+const vizState = {
+  realQ: null,
+  ctrlPose: null,
+  ghostMode: 'auto',
+  apiGhost: null,
+  teach: null,
+  teachPlan: null,
+  teachLoopEnabled: true,
+  teachLoopSpeed: 2,
+  teachLoopIdx: 0,
+  teachLoopTimer: null,
+  filePreview: null,
+  fileLoopEnabled: true,
+  fileLoopSpeed: 2,
+  fileLoopIdx: 0,
+  fileLoopTimer: null,
+  cmdActive: false,
+  cmdQ: null,
+  simQ: null,
+  simLabel: '微动虚影试算',
+  traj: null,
+  trajIdx: 0,
+  trajTimer: null,
+  yaw: 0.72,
+  pitch: 0.48,
+  dist: 1.55,
+  target: [0.0, 0.0, 0.25],
+  dragging: false,
+  lastX: 0,
+  lastY: 0,
+};
+
+function getVizTcpOffset() {
+  if (!$('vz-tcp') || !checked('vz-tcp')) return [0, 0, 0];
+  return [num('or-tx'), num('or-ty'), num('or-tz')];
+}
+
+function init3dVisualizer() {
+  // Build 6 compact joint sliders for ghost simulation
+  const wrap = $('vz-j-sliders');
+  if (wrap) {
+    wrap.innerHTML = RM65_6FB_JOINTS.map((j, i) => {
+      const loD = Math.round(j.lo * 180 / Math.PI);
+      const hiD = Math.round(j.hi * 180 / Math.PI);
+      return `<div class="j-slider-row">
+        <span style="color:#fbbf24">${j.name}</span>
+        <input type="range" id="vz-js-${i}" min="${loD}" max="${hiD}" step="0.5" value="0" oninput="onGhostSlider(${i}, this.value)">
+        <span id="vz-jv-${i}" style="text-align:right">0.0°</span>
+      </div>`;
+    }).join('');
+  }
+
+  const cv = $('arm-3d-canvas');
+  if (!cv) return;
+  cv.addEventListener('mousedown', (e) => {
+    vizState.dragging = true;
+    vizState.lastX = e.clientX;
+    vizState.lastY = e.clientY;
+  });
+  window.addEventListener('mouseup', () => { vizState.dragging = false; });
+  window.addEventListener('mousemove', (e) => {
+    if (!vizState.dragging) return;
+    const dx = e.clientX - vizState.lastX;
+    const dy = e.clientY - vizState.lastY;
+    vizState.lastX = e.clientX;
+    vizState.lastY = e.clientY;
+    vizState.yaw -= dx * 0.008;
+    vizState.pitch = Math.max(-1.45, Math.min(1.52, vizState.pitch + dy * 0.008));
+    render3dArm();
+  });
+  cv.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    vizState.dist = Math.max(0.55, Math.min(3.5, vizState.dist * (e.deltaY > 0 ? 1.09 : 0.92)));
+    render3dArm();
+  }, { passive: false });
+  window.addEventListener('resize', render3dArm);
+  render3dArm();
+}
+
+function setCameraView(v) {
+  if (v === 'iso') { vizState.yaw = 0.72; vizState.pitch = 0.48; vizState.dist = 1.55; }
+  else if (v === 'xy') { vizState.yaw = 0.0; vizState.pitch = 1.50; vizState.dist = 1.45; }
+  else if (v === 'xz') { vizState.yaw = -Math.PI / 2; vizState.pitch = 0.04; vizState.dist = 1.50; }
+  else if (v === 'yz') { vizState.yaw = 0.0; vizState.pitch = 0.04; vizState.dist = 1.50; }
+  render3dArm();
+}
+
+function switchGhostMode(m) {
+  vizState.ghostMode = m;
+  ['auto', 'sim', 'traj'].forEach(k => {
+    $('vtab-' + k).classList.toggle('active', k === m);
+    $('vtab-btn-' + k).classList.toggle('active', k === m);
+  });
+  if (m === 'sim' && !vizState.simQ && vizState.realQ) {
+    syncGhostToReal();
+  }
+  render3dArm();
+}
+
+function syncGhostSliders(q) {
+  if (!q) return;
+  for (let i = 0; i < 6; i++) {
+    const deg = q[i] * 180 / Math.PI;
+    if ($('vz-js-' + i)) $('vz-js-' + i).value = deg.toFixed(1);
+    if ($('vz-jv-' + i)) $('vz-jv-' + i).textContent = `${deg.toFixed(1)}°`;
+  }
+}
+
+function syncGhostToReal() {
+  if (!vizState.realQ) {
+    toast('暂无实机关节角数据', true);
+    return;
+  }
+  vizState.simQ = vizState.realQ.slice();
+  vizState.simLabel = '对齐当前实机';
+  syncGhostSliders(vizState.simQ);
+  render3dArm();
+}
+
+function clearSimGhost() {
+  vizState.simQ = null;
+  vizState.simLabel = '未设置';
+  render3dArm();
+}
+
+async function clearApiGhost() {
+  const r = await postJson('/api/ghost/set', { clear: true });
+  vizState.apiGhost = null;
+  toast(r.message || '已清除虚影', !r.ok);
+  render3dArm();
+}
+
+function ghostDelta(dx, dy, dz) {
+  const baseQ = vizState.simQ || vizState.realQ;
+  if (!baseQ) {
+    toast('暂无实机关节角数据，无法试算虚影', true);
+    return;
+  }
+  const nextQ = solveGhostDeltaIK(baseQ, [dx, dy, dz], getVizTcpOffset());
+  vizState.simQ = nextQ;
+  vizState.simLabel = `虚影微动 (${dx >= 0 && dx ? '+' : ''}${Math.round(dx*1000)}, ${dy >= 0 && dy ? '+' : ''}${Math.round(dy*1000)}, ${dz >= 0 && dz ? '+' : ''}${Math.round(dz*1000)}) mm`;
+  syncGhostSliders(nextQ);
+  render3dArm();
+}
+
+function onGhostSlider(idx, degVal) {
+  if (!vizState.simQ) {
+    vizState.simQ = vizState.realQ ? vizState.realQ.slice() : [0, 0, 0, 0, 0, 0];
+  }
+  const d = parseFloat(degVal) || 0;
+  vizState.simQ[idx] = d * Math.PI / 180;
+  vizState.simLabel = '手动关节虚影试算';
+  if ($('vz-jv-' + idx)) $('vz-jv-' + idx).textContent = `${d.toFixed(1)}°`;
+  render3dArm();
+}
+
+async function loadTrajPreview() {
+  const dir = val('vz-tr-list');
+  if (!dir) { toast('请先选择一条轨迹', true); return; }
+  const r = await fetch(`/api/trajectory/preview?dir=${encodeURIComponent(dir)}`).then(x => x.json());
+  if (!r.ok) { toast(r.message || '加载失败', true); return; }
+  stopTrajPlay();
+  vizState.traj = r;
+  vizState.trajIdx = 0;
+  const n = (r.frames || []).length;
+  const sc = $('vz-tr-scrub');
+  sc.max = Math.max(0, n - 1);
+  sc.value = 0;
+  $('vz-tr-idx').textContent = n ? `1/${n}` : '0/0';
+  $('vz-tr-meta').textContent = `${r.name} · 采样 ${n}/${r.total_frames} 帧 · 航点 ${(r.waypoints || []).length} 个`;
+  toast(`已加载轨迹虚影: ${r.name}`, false);
+  render3dArm();
+}
+
+function onTrajScrub(v) {
+  vizState.trajIdx = parseInt(v, 10) || 0;
+  const n = vizState.traj && vizState.traj.frames ? vizState.traj.frames.length : 0;
+  $('vz-tr-idx').textContent = n ? `${vizState.trajIdx + 1}/${n}` : '0/0';
+  render3dArm();
+}
+
+function stopTrajPlay() {
+  if (vizState.trajTimer) {
+    clearInterval(vizState.trajTimer);
+    vizState.trajTimer = null;
+  }
+  if ($('vz-play-btn')) $('vz-play-btn').textContent = '▶ 播放';
+}
+
+function toggleTrajPlay() {
+  if (vizState.trajTimer) { stopTrajPlay(); return; }
+  const n = vizState.traj && vizState.traj.frames ? vizState.traj.frames.length : 0;
+  if (n < 2) { toast('请先加载含规划帧的轨迹', true); return; }
+  $('vz-play-btn').textContent = '⏸ 暂停';
+  vizState.trajTimer = setInterval(() => {
+    vizState.trajIdx = (vizState.trajIdx + 1) % n;
+    $('vz-tr-scrub').value = vizState.trajIdx;
+    $('vz-tr-idx').textContent = `${vizState.trajIdx + 1}/${n}`;
+    render3dArm();
+  }, 60);
+}
+
+function stopTeachLoopTimer() {
+  if (vizState.teachLoopTimer) {
+    clearInterval(vizState.teachLoopTimer);
+    vizState.teachLoopTimer = null;
+  }
+}
+
+function stopFileLoopTimer() {
+  if (vizState.fileLoopTimer) {
+    clearInterval(vizState.fileLoopTimer);
+    vizState.fileLoopTimer = null;
+  }
+}
+
+function ensureFileLoopTimer() {
+  const canRun = (
+    vizState.filePreview &&
+    vizState.filePreview.hasPlanned &&
+    vizState.filePreview.frames.length >= 2 &&
+    vizState.fileLoopEnabled &&
+    !vizState.cmdActive &&
+    !vizState.apiGhost &&
+    vizState.ghostMode === 'auto'
+  );
+  if (!canRun) {
+    stopFileLoopTimer();
+    return;
+  }
+  if (vizState.fileLoopTimer) return;
+  vizState.fileLoopTimer = setInterval(() => {
+    if (!vizState.filePreview || vizState.filePreview.frames.length < 2) {
+      stopFileLoopTimer();
+      return;
+    }
+    const n = vizState.filePreview.frames.length;
+    vizState.fileLoopIdx = (vizState.fileLoopIdx + vizState.fileLoopSpeed) % n;
+    if ($('fd-scrub')) $('fd-scrub').value = vizState.fileLoopIdx;
+    if ($('fd-frame-lbl')) $('fd-frame-lbl').textContent = `${vizState.fileLoopIdx + 1}/${n}`;
+    render3dArm();
+  }, 33);
+}
+
+function ensureTeachLoopTimer() {
+  const canRun = (
+    !vizState.filePreview &&
+    vizState.teachLoopEnabled &&
+    vizState.teachPlan &&
+    vizState.teachPlan.frames.length >= 2 &&
+    !vizState.cmdActive &&
+    !vizState.apiGhost &&
+    vizState.ghostMode === 'auto'
+  );
+  if (!canRun) {
+    stopTeachLoopTimer();
+    return;
+  }
+  if (vizState.teachLoopTimer) return;
+  vizState.teachLoopTimer = setInterval(() => {
+    if (!vizState.teachPlan || vizState.teachPlan.frames.length < 2) {
+      stopTeachLoopTimer();
+      return;
+    }
+    const n = vizState.teachPlan.frames.length;
+    vizState.teachLoopIdx = (vizState.teachLoopIdx + vizState.teachLoopSpeed) % n;
+    render3dArm();
+  }, 33);
+}
+
+function rebuildTeachGhostPlan() {
+  const t = vizState.teach;
+  const tcpOff = getVizTcpOffset();
+  const cps = (t && Array.isArray(t.checkpoints)) ? t.checkpoints : [];
+  const ep = (t && t.endpoint && Array.isArray(t.endpoint.joints_rad)) ? t.endpoint : null;
+  if (!vizState.realQ || (cps.length === 0 && !ep)) {
+    vizState.teachPlan = null;
+    vizState.teachLoopIdx = 0;
+    stopTeachLoopTimer();
+    if ($('teach-loop-status')) {
+      $('teach-loop-status').textContent = '标定检查点或终点后，虚影臂将沿规划虚影轨迹快速循环';
+    }
+    return;
+  }
+
+  // Quantize start joint angles to 2 deg buckets so stationary jitter does not rebuild
+  const qKey = vizState.realQ.map(v => Math.round(v * 180 / Math.PI / 2)).join(',');
+  const wpKey = cps.map(c => `${c.name}:${c.motion_type}:${(c.joints_rad || []).map(v => Number(v).toFixed(3)).join(',')}`).join('|');
+  const epKey = ep ? `${ep.name}:${ep.motion_type}:${ep.joints_rad.map(v => Number(v).toFixed(3)).join(',')}` : '';
+  const sig = `${qKey}#${wpKey}#${epKey}#${tcpOff.join(',')}`;
+  if (vizState.teachPlan && vizState.teachPlan.sig === sig) {
+    ensureTeachLoopTimer();
+    return;
+  }
+
+  const nodes = [{ name: '当前', q: vizState.realQ.slice(), motion: 'joint_scurve', isEnd: false }];
+  cps.forEach((cp, idx) => {
+    if (Array.isArray(cp.joints_rad) && cp.joints_rad.length === 6) {
+      nodes.push({
+        name: cp.name || `CP${idx + 1}`,
+        q: cp.joints_rad.slice(),
+        motion: cp.motion_type || 'joint_scurve',
+        isEnd: false,
+      });
+    }
+  });
+  if (ep) {
+    nodes.push({
+      name: ep.name || '终点',
+      q: ep.joints_rad.slice(),
+      motion: ep.motion_type || 'joint_scurve',
+      isEnd: true,
+    });
+  }
+
+  const frames = [];
+  const stepsPerSeg = 24;
+  for (let s = 0; s < nodes.length - 1; s++) {
+    const a = nodes[s];
+    const b = nodes[s + 1];
+    const fkA = fkRm65(a.q, tcpOff);
+    const fkB = fkRm65(b.q, tcpOff);
+    let qPrev = a.q.slice();
+    for (let k = 0; k < stepsPerSeg; k++) {
+      const u = k / stepsPerSeg;
+      const tau = 10*u*u*u - 15*u*u*u*u + 6*u*u*u*u*u;
+      let qCur;
+      if (b.motion === 'linear_scurve') {
+        const pDes = [
+          fkA.tcpPos[0] + (fkB.tcpPos[0] - fkA.tcpPos[0]) * tau,
+          fkA.tcpPos[1] + (fkB.tcpPos[1] - fkA.tcpPos[1]) * tau,
+          fkA.tcpPos[2] + (fkB.tcpPos[2] - fkA.tcpPos[2]) * tau,
+        ];
+        const qDes = quatSlerp(fkA.quat, fkB.quat, tau);
+        const RDes = quatToMat4Rot(qDes);
+        qCur = solveGhostPoseIK(qPrev, pDes, RDes, tcpOff);
+        const fkChk = fkRm65(qCur, tcpOff);
+        if (Math.hypot(fkChk.tcpPos[0]-pDes[0], fkChk.tcpPos[1]-pDes[1], fkChk.tcpPos[2]-pDes[2]) > 0.015) {
+          qCur = a.q.map((v, j) => v + (b.q[j] - v) * tau);
+        }
+      } else {
+        qCur = a.q.map((v, j) => v + (b.q[j] - v) * tau);
+      }
+      qPrev = qCur;
+      const fkCur = fkRm65(qCur, tcpOff);
+      frames.push({
+        q: qCur,
+        pos: fkCur.tcpPos,
+        segIdx: s,
+        label: `虚影规划 ${a.name}→${b.name}`,
+      });
+    }
+  }
+  const last = nodes[nodes.length - 1];
+  const fkLast = fkRm65(last.q, tcpOff);
+  for (let d = 0; d < 6; d++) {
+    frames.push({
+      q: last.q.slice(),
+      pos: fkLast.tcpPos,
+      segIdx: Math.max(0, nodes.length - 2),
+      label: `虚影到达 ${last.name}`,
+    });
+  }
+
+  vizState.teachPlan = { sig, frames, segCount: Math.max(0, nodes.length - 1) };
+  vizState.teachLoopIdx = vizState.teachLoopIdx % Math.max(1, frames.length);
+  ensureTeachLoopTimer();
+}
+
+function update3dState(s) {
+  const rb = s.robot || {};
+  if (Array.isArray(rb.joints_rad) && rb.joints_rad.length === 6 && rb.joints_rad.every(v => v !== null && v !== undefined)) {
+    vizState.realQ = rb.joints_rad.slice();
+  }
+  if (rb.tcp_pose && rb.tcp_pose.x !== null && rb.tcp_pose.x !== undefined) {
+    vizState.ctrlPose = rb.tcp_pose;
+  }
+  const g = s.ghost || {};
+  vizState.cmdActive = !!g.cmd_active;
+  vizState.cmdQ = (Array.isArray(g.cmd_joints_rad) && g.cmd_joints_rad.length === 6 && g.cmd_joints_rad.every(v => v !== null))
+    ? g.cmd_joints_rad.slice() : null;
+  vizState.apiGhost = g.preview || null;
+  if ($('btn-teach-resume-loop')) {
+    $('btn-teach-resume-loop').style.display = vizState.apiGhost ? 'inline-block' : 'none';
+  }
+  vizState.teach = s.teach || null;
+  rebuildTeachGhostPlan();
+  render3dArm();
+}
+
+function activeGhostInfo() {
+  if (vizState.ghostMode === 'auto') {
+    if (vizState.cmdActive && vizState.cmdQ) {
+      return { q: vizState.cmdQ, label: '实时指令 /movej_canfd_cmd' };
+    }
+    if (vizState.apiGhost && Array.isArray(vizState.apiGhost.joints_rad)) {
+      return { q: vizState.apiGhost.joints_rad, label: `定点预览: ${vizState.apiGhost.label}` };
+    }
+    if (vizState.filePreview && vizState.filePreview.hasPlanned && vizState.filePreview.frames.length >= 2) {
+      const idx = vizState.fileLoopIdx % vizState.filePreview.frames.length;
+      const fr = vizState.filePreview.frames[idx];
+      return { q: fr.q, label: `文件虚影 ${vizState.filePreview.name} (${idx + 1}/${vizState.filePreview.frames.length})` };
+    }
+    if (vizState.teachLoopEnabled && vizState.teachPlan && vizState.teachPlan.frames.length >= 2) {
+      const idx = vizState.teachLoopIdx % vizState.teachPlan.frames.length;
+      const fr = vizState.teachPlan.frames[idx];
+      return { q: fr.q, label: `${fr.label} (${idx + 1}/${vizState.teachPlan.frames.length})` };
+    }
+    return { q: null, label: '无' };
+  }
+  if (vizState.ghostMode === 'sim') {
+    return vizState.simQ ? { q: vizState.simQ, label: vizState.simLabel } : { q: null, label: '未设置' };
+  }
+  if (vizState.ghostMode === 'traj' && vizState.traj && vizState.traj.frames && vizState.traj.frames.length) {
+    const fr = vizState.traj.frames[Math.min(vizState.trajIdx, vizState.traj.frames.length - 1)];
+    return { q: fr.q, label: `轨迹帧 ${vizState.trajIdx + 1}/${vizState.traj.frames.length}` };
+  }
+  return { q: null, label: '无' };
+}
+
+function render3dArm() {
+  const cv = $('arm-3d-canvas');
+  if (!cv) return;
+  const rect = cv.parentElement.getBoundingClientRect();
+  const w = Math.max(260, Math.floor(rect.width));
+  const h = Math.max(260, Math.floor(rect.height));
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (cv.width !== Math.floor(w * dpr) || cv.height !== Math.floor(h * dpr)) {
+    cv.width = Math.floor(w * dpr);
+    cv.height = Math.floor(h * dpr);
+  }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  // Camera basis
+  const cp = Math.cos(vizState.pitch), sp = Math.sin(vizState.pitch);
+  const cy = Math.cos(vizState.yaw), sy = Math.sin(vizState.yaw);
+  const cam = [
+    vizState.target[0] + vizState.dist * cp * cy,
+    vizState.target[1] + vizState.dist * cp * sy,
+    vizState.target[2] + vizState.dist * sp,
+  ];
+  const fwd = sub3(vizState.target, cam);
+  const fl = Math.hypot(fwd[0], fwd[1], fwd[2]) || 1;
+  fwd[0] /= fl; fwd[1] /= fl; fwd[2] /= fl;
+  let right = cross3(fwd, [0, 0, 1]);
+  let rl = Math.hypot(right[0], right[1], right[2]);
+  if (rl < 1e-4) { right = [1, 0, 0]; rl = 1; }
+  right[0] /= rl; right[1] /= rl; right[2] /= rl;
+  const up = cross3(right, fwd);
+  const fov = Math.min(w, h) * 1.18;
+
+  function proj(pt) {
+    const v = sub3(pt, cam);
+    const cz = v[0]*fwd[0] + v[1]*fwd[1] + v[2]*fwd[2];
+    if (cz < 0.05) return null;
+    const cx = v[0]*right[0] + v[1]*right[1] + v[2]*right[2];
+    const cy2 = v[0]*up[0] + v[1]*up[1] + v[2]*up[2];
+    return [w * 0.5 + (cx / cz) * fov, h * 0.5 - (cy2 / cz) * fov, cz];
+  }
+  function drawLine(a, b, color, lw = 1.5, dash = []) {
+    const pa = proj(a), pb = proj(b);
+    if (!pa || !pb) return;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lw;
+    ctx.setLineDash(dash);
+    ctx.beginPath();
+    ctx.moveTo(pa[0], pa[1]);
+    ctx.lineTo(pb[0], pb[1]);
+    ctx.stroke();
+    ctx.restore();
+  }
+  function drawDot(p, r, fill, stroke = null, lw = 1.5) {
+    const pp = proj(p);
+    if (!pp) return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(pp[0], pp[1], r, 0, Math.PI * 2);
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
+    ctx.restore();
+  }
+  function drawAxes(T, len = 0.08, alpha = 1.0) {
+    const o = mat4Pos(T);
+    const xa = add3(o, [T[0]*len, T[4]*len, T[8]*len]);
+    const ya = add3(o, [T[1]*len, T[5]*len, T[9]*len]);
+    const za = add3(o, [T[2]*len, T[6]*len, T[10]*len]);
+    drawLine(o, xa, `rgba(239,68,68,${alpha})`, 2.0);
+    drawLine(o, ya, `rgba(34,197,94,${alpha})`, 2.0);
+    drawLine(o, za, `rgba(59,130,246,${alpha})`, 2.0);
+  }
+
+  // Ground grid (Z=0)
+  for (let i = -6; i <= 6; i++) {
+    const d = i * 0.1;
+    const c = i === 0 ? 'rgba(100,116,139,0.55)' : 'rgba(51,65,85,0.35)';
+    drawLine([d, -0.6, 0], [d, 0.6, 0], c, 1);
+    drawLine([-0.6, d, 0], [0.6, d, 0], c, 1);
+  }
+
+  // Safety height planes
+  if ($('vz-safe-plane') && checked('vz-safe-plane')) {
+    const zMin = num('or-minz');
+    const zArch = num('or-arch');
+    const r = 0.45;
+    const sq = [[-r,-r,zMin],[r,-r,zMin],[r,r,zMin],[-r,r,zMin]];
+    const ps = sq.map(proj);
+    if (ps.every(Boolean)) {
+      ctx.save();
+      ctx.fillStyle = 'rgba(239,68,68,0.08)';
+      ctx.strokeStyle = 'rgba(239,68,68,0.5)';
+      ctx.setLineDash([5, 4]);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(ps[0][0], ps[0][1]);
+      for (let i = 1; i < 4; i++) ctx.lineTo(ps[i][0], ps[i][1]);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+    const segs = 36;
+    for (let i = 0; i < segs; i++) {
+      const a0 = i * 2 * Math.PI / segs, a1 = (i + 1) * 2 * Math.PI / segs;
+      drawLine([0.4*Math.cos(a0), 0.4*Math.sin(a0), zArch], [0.4*Math.cos(a1), 0.4*Math.sin(a1), zArch], 'rgba(245,158,11,0.32)', 1, [4, 4]);
+    }
+  }
+
+  // World base axes
+  if ($('vz-axes') && checked('vz-axes')) {
+    drawAxes(mat4Identity(), 0.14, 0.9);
+  }
+
+  // Base pedestal
+  drawDot([0, 0, 0.01], 11, 'rgba(71,85,105,0.8)', '#94a3b8', 1.5);
+
+  const tcpOff = getVizTcpOffset();
+
+  // Trajectory 3D path (when loaded)
+  if (vizState.traj && vizState.traj.frames && vizState.traj.frames.length > 1) {
+    const pts = vizState.traj.frames.map(f => fkRm65(f.q, tcpOff).tcpPos);
+    for (let i = 1; i < pts.length; i++) {
+      drawLine(pts[i - 1], pts[i], 'rgba(56,189,248,0.75)', 2.0);
+    }
+    (vizState.traj.waypoints || []).forEach(wp => {
+      const p = fkRm65(wp.q, tcpOff).tcpPos;
+      drawDot(p, 4.5, '#38bdf8', '#e0f2fe', 1.2);
+    });
+  }
+
+  // Draw solid real arm
+  const fkReal = vizState.realQ ? fkRm65(vizState.realQ, tcpOff) : null;
+  const fkRealFlange = vizState.realQ ? fkRm65(vizState.realQ, [0, 0, 0]) : null;
+  if (fkReal) {
+    const pts = fkReal.points;
+    for (let i = 0; i < pts.length - 1; i++) {
+      drawLine(pts[i], pts[i+1], '#3b82f6', Math.max(3.5, 9 - i * 0.9));
+      drawLine(pts[i], pts[i+1], '#93c5fd', Math.max(1.2, 2.5 - i * 0.25));
+    }
+    if (tcpOff[0] || tcpOff[1] || tcpOff[2]) {
+      drawLine(fkReal.flangePos, fkReal.tcpPos, '#22d3ee', 2.8);
+    }
+    for (let i = 1; i < pts.length; i++) {
+      drawDot(pts[i], i === pts.length - 1 ? 5.5 : 4.5, '#1d4ed8', '#dbeafe', 1.5);
+    }
+    // Drop line from real TCP to Z=0
+    drawLine(fkReal.tcpPos, [fkReal.tcpPos[0], fkReal.tcpPos[1], 0], 'rgba(59,130,246,0.32)', 1, [3, 3]);
+    drawDot([fkReal.tcpPos[0], fkReal.tcpPos[1], 0], 3, 'rgba(59,130,246,0.45)');
+    if ($('vz-axes') && checked('vz-axes')) drawAxes(fkReal.flangeT, 0.09, 0.95);
+    drawDot(fkReal.tcpPos, 5, '#22d3ee', '#ffffff', 1.5);
+  }
+
+  // Draw ghost trajectory ribbon (opened file takes priority over live teaching scratchpad)
+  const ribbonFrames = (vizState.filePreview && vizState.filePreview.frames.length >= 2)
+    ? vizState.filePreview.frames.map(f => ({ pos: fkRm65(f.q, tcpOff).tcpPos }))
+    : ((vizState.teachPlan && vizState.teachPlan.frames.length >= 2) ? vizState.teachPlan.frames : null);
+  const ribbonIdx = vizState.filePreview ? vizState.fileLoopIdx : vizState.teachLoopIdx;
+  const ribbonLooping = vizState.filePreview ? vizState.fileLoopEnabled : vizState.teachLoopEnabled;
+  if (ribbonFrames && ribbonFrames.length >= 2) {
+    const drawRibbon = (count, stroke, width, dash) => {
+      ctx.save();
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = width;
+      ctx.setLineDash(dash);
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i < count; i++) {
+        const sp = proj(ribbonFrames[i].pos);
+        if (!sp) { started = false; continue; }
+        if (!started) { ctx.moveTo(sp[0], sp[1]); started = true; }
+        else ctx.lineTo(sp[0], sp[1]);
+      }
+      ctx.stroke();
+      ctx.restore();
+    };
+    drawRibbon(ribbonFrames.length, 'rgba(251,191,36,0.16)', 6.0, [8, 6]);
+    drawRibbon(ribbonFrames.length, 'rgba(251,191,36,0.58)', 2.2, [6, 5]);
+    if (ribbonLooping && !vizState.apiGhost && !vizState.cmdActive) {
+      const activeCnt = Math.min(ribbonFrames.length, (ribbonIdx % ribbonFrames.length) + 1);
+      if (activeCnt >= 2) {
+        drawRibbon(activeCnt, 'rgba(253,224,71,0.88)', 2.6, [4, 3]);
+      }
+    }
+    if (!vizState.filePreview && vizState.teachPlan && $('teach-loop-status')) {
+      const statusStr = vizState.cmdActive
+        ? '真机运动中：优先显示实时控制指令虚影'
+        : vizState.apiGhost
+          ? `定点预览中：${vizState.apiGhost.label}（点击「恢复循环」继续预演）`
+          : vizState.teachLoopEnabled
+            ? `循环预演中 · ${vizState.teachPlan.segCount} 段 / ${ribbonFrames.length} 帧 (${vizState.teachLoopSpeed}x)`
+            : `已暂停循环 · 共 ${vizState.teachPlan.segCount} 段规划虚影轨迹`;
+      $('teach-loop-status').textContent = statusStr;
+    }
+  }
+
+  // Draw ghost future arm
+  const ghost = activeGhostInfo();
+  if ($('vz-auto-src')) $('vz-auto-src').textContent = `当前虚影: ${ghost.label}`;
+  const fkGhost = ghost.q ? fkRm65(ghost.q, tcpOff) : null;
+  if (fkGhost) {
+    const pts = fkGhost.points;
+    for (let i = 0; i < pts.length - 1; i++) {
+      drawLine(pts[i], pts[i+1], 'rgba(251,191,36,0.72)', Math.max(3, 7 - i * 0.7), [7, 5]);
+    }
+    if (tcpOff[0] || tcpOff[1] || tcpOff[2]) {
+      drawLine(fkGhost.flangePos, fkGhost.tcpPos, 'rgba(251,191,36,0.85)', 2.4, [4, 3]);
+    }
+    for (let i = 1; i < pts.length; i++) {
+      drawDot(pts[i], 4.5, 'rgba(251,191,36,0.18)', '#fbbf24', 1.5);
+    }
+    if ($('vz-axes') && checked('vz-axes')) drawAxes(fkGhost.flangeT, 0.075, 0.45);
+    drawDot(fkGhost.tcpPos, 5.5, 'rgba(251,191,36,0.35)', '#fde68a', 1.8);
+    // Dashed vector from real TCP to ghost TCP
+    if (fkReal) {
+      drawLine(fkReal.tcpPos, fkGhost.tcpPos, 'rgba(253,224,71,0.55)', 1.5, [4, 4]);
+    }
+  }
+
+  // Draw ALL waypoints of opened trajectory file OR live manual teaching session
+  if (vizState.filePreview && Array.isArray(vizState.filePreview.waypoints)) {
+    const fwps = vizState.filePreview.waypoints;
+    for (let i = 0; i < fwps.length; i++) {
+      const wp = fwps[i];
+      if (!Array.isArray(wp.q) || wp.q.length !== 6) continue;
+      const p3 = fkRm65(wp.q, tcpOff).tcpPos;
+      const isEnd = wp.role === 'end' || (i === fwps.length - 1 && fwps.length > 1);
+      const label = isEnd ? `◎ ${wp.name || '终点'}` : (wp.name || `CP${i + 1}`);
+      drawLine(p3, [p3[0], p3[1], 0], isEnd ? 'rgba(239,68,68,0.40)' : 'rgba(56,189,248,0.34)', 1.1, [3, 3]);
+      drawDot([p3[0], p3[1], 0], 2.8, isEnd ? 'rgba(239,68,68,0.45)' : 'rgba(56,189,248,0.45)');
+      if (isEnd) drawDot(p3, 11.0, 'rgba(239,68,68,0.28)', 'rgba(248,113,113,0.8)', 1.2);
+      drawDot(p3, isEnd ? 6.5 : 5.2, isEnd ? '#ef4444' : '#38bdf8', '#ffffff', 1.6);
+      const sp = proj(p3);
+      if (sp) {
+        ctx.font = isEnd ? 'bold 11.5px sans-serif' : 'bold 10.5px sans-serif';
+        ctx.fillStyle = isEnd ? '#fca5a5' : '#bae6fd';
+        ctx.fillText(label, sp[0] + 9, sp[1] - 6);
+      }
+    }
+  } else if (vizState.teach) {
+    const tcps = [];
+    const cps = Array.isArray(vizState.teach.checkpoints) ? vizState.teach.checkpoints : [];
+    for (let i = 0; i < cps.length; i++) {
+      let p3 = null;
+      if (Array.isArray(cps[i].joints_rad) && cps[i].joints_rad.length === 6) {
+        p3 = fkRm65(cps[i].joints_rad, tcpOff).tcpPos;
+      } else if (Array.isArray(cps[i].tcp_mm) && cps[i].tcp_mm.length === 3) {
+        p3 = [cps[i].tcp_mm[0] / 1000.0, cps[i].tcp_mm[1] / 1000.0, cps[i].tcp_mm[2] / 1000.0];
+      }
+      if (p3) tcps.push({ p3, label: cps[i].name || `CP${i + 1}`, isEnd: false });
+    }
+    const ep = vizState.teach.endpoint;
+    if (ep) {
+      let p3 = null;
+      if (Array.isArray(ep.joints_rad) && ep.joints_rad.length === 6) {
+        p3 = fkRm65(ep.joints_rad, tcpOff).tcpPos;
+      } else if (Array.isArray(ep.tcp_mm) && ep.tcp_mm.length === 3) {
+        p3 = [ep.tcp_mm[0] / 1000.0, ep.tcp_mm[1] / 1000.0, ep.tcp_mm[2] / 1000.0];
+      }
+      if (p3) tcps.push({ p3, label: `◎ ${ep.name || '终点'}`, isEnd: true });
+    }
+    for (const item of tcps) {
+      // Z drop-line to floor plane
+      drawLine(item.p3, [item.p3[0], item.p3[1], 0], item.isEnd ? 'rgba(239,68,68,0.40)' : 'rgba(56,189,248,0.34)', 1.1, [3, 3]);
+      drawDot([item.p3[0], item.p3[1], 0], 2.8, item.isEnd ? 'rgba(239,68,68,0.45)' : 'rgba(56,189,248,0.45)');
+      if (item.isEnd) {
+        drawDot(item.p3, 11.0, 'rgba(239,68,68,0.28)', 'rgba(248,113,113,0.8)', 1.2);
+      }
+      drawDot(item.p3, item.isEnd ? 6.5 : 5.2, item.isEnd ? '#ef4444' : '#38bdf8', '#ffffff', 1.6);
+      const sp = proj(item.p3);
+      if (sp) {
+        ctx.font = item.isEnd ? 'bold 11.5px sans-serif' : 'bold 10.5px sans-serif';
+        ctx.fillStyle = item.isEnd ? '#fca5a5' : '#bae6fd';
+        ctx.fillText(item.label, sp[0] + 9, sp[1] - 6);
+      }
+    }
+  }
+
+  // Update FK vs Controller readout & mini overlay on canvas
+  let fkErrMini = 'FK偏差: --';
+  if (vizState.ctrlPose && fkRealFlange) {
+    const cp = vizState.ctrlPose;
+    const fp = fkRealFlange.flangePos;
+    const dmm = [(fp[0]-cp.x)*1000, (fp[1]-cp.y)*1000, (fp[2]-cp.z)*1000];
+    const errMm = Math.hypot(dmm[0], dmm[1], dmm[2]);
+    const fq = fkRealFlange.quat;
+    const dot = Math.min(1, Math.abs(fq[0]*cp.qx + fq[1]*cp.qy + fq[2]*cp.qz + fq[3]*cp.qw));
+    const rotErr = 2 * Math.acos(dot) * 180 / Math.PI;
+    fkErrMini = `FK Δpos=${fmt(errMm,2)}mm Δrot=${fmt(rotErr,2)}°`;
+    $('vz-ctrl-xyz').textContent = `(${fmt(cp.x*1000,2)}, ${fmt(cp.y*1000,2)}, ${fmt(cp.z*1000,2)}) mm`;
+    $('vz-fk-xyz').textContent = `(${fmt(fp[0]*1000,2)}, ${fmt(fp[1]*1000,2)}, ${fmt(fp[2]*1000,2)}) mm`;
+    const pe = $('vz-pos-err');
+    pe.textContent = `${fmt(errMm, 3)} mm (${fmt(dmm[0],2)}, ${fmt(dmm[1],2)}, ${fmt(dmm[2],2)})`;
+    pe.className = errMm < 1.0 ? 'err-ok' : (errMm < 5.0 ? 'err-warn' : 'err-bad');
+    const re = $('vz-rot-err');
+    re.textContent = `${fmt(rotErr, 3)}°`;
+    re.className = rotErr < 0.5 ? 'err-ok' : (rotErr < 2.0 ? 'err-warn' : 'err-bad');
+    $('vz-fk-badge').textContent = errMm < 1.0 ? '模型精准匹配' : '存在偏差!';
+    $('vz-fk-badge').style.color = errMm < 1.0 ? '#4ade80' : '#f87171';
+  }
+  if ($('vz-fk-mini')) {
+    const tInfo = vizState.filePreview
+      ? `打开文件: ${vizState.filePreview.name} (${vizState.filePreview.hasPlanned ? vizState.filePreview.totalFrames + '帧' : '待规划'})`
+      : (vizState.teachPlan ? `虚影轨迹: ${vizState.teachPlan.segCount}段/${vizState.teachPlan.frames.length}帧` : '虚影轨迹: 等待标点');
+    $('vz-fk-mini').textContent = `${fkErrMini} | ${tInfo}`;
+  }
+
+  // Update Ghost readout & safety pre-check
+  $('vz-ghost-lbl').textContent = ghost.label;
+  if (fkGhost) {
+    const gp = fkGhost.tcpPos;
+    $('vz-g-xyz').textContent = `(${fmt(gp[0]*1000,1)}, ${fmt(gp[1]*1000,1)}, ${fmt(gp[2]*1000,1)}) mm`;
+    if (fkReal) {
+      const dx = (gp[0]-fkReal.tcpPos[0])*1000;
+      const dy = (gp[1]-fkReal.tcpPos[1])*1000;
+      const dz = (gp[2]-fkReal.tcpPos[2])*1000;
+      const dist = Math.hypot(dx, dy, dz);
+      $('vz-g-delta').textContent = `(${fmt(dx,1)}, ${fmt(dy,1)}, ${fmt(dz,1)}) · |Δ|=${fmt(dist,1)}`;
+    } else {
+      $('vz-g-delta').textContent = '--';
+    }
+    const limBad = RM65_6FB_JOINTS.some((j, i) => ghost.q[i] < j.lo || ghost.q[i] > j.hi);
+    const zMin = num('or-minz');
+    const zBad = gp[2] < zMin;
+    const se = $('vz-g-safe');
+    se.textContent = `${limBad ? '⚠ 关节超限' : '限位 OK'} · ${zBad ? '⚠ 低于安全面' : '高度 OK'}`;
+    se.className = (limBad || zBad) ? 'err-bad' : 'err-ok';
+    const sig = computeSigmaMin(fkGhost.J);
+    const sEl = $('vz-g-sigma');
+    sEl.textContent = `${fmt(sig, 4)}${sig <= 0.015 ? ' (奇异锁定区!)' : (sig < 0.05 ? ' (接近奇异)' : ' (健康)')}`;
+    sEl.className = sig <= 0.015 ? 'err-bad' : (sig < 0.05 ? 'err-warn' : 'err-ok');
+  } else {
+    $('vz-g-xyz').textContent = '--';
+    $('vz-g-delta').textContent = '--';
+    $('vz-g-safe').textContent = '--';
+    $('vz-g-safe').className = '';
+    $('vz-g-sigma').textContent = '--';
+    $('vz-g-sigma').className = '';
+  }
+}
+
 initStaticWidgets();
+init3dVisualizer();
 loadParams('spacemouse');
 loadParams('orchestrator');
 connectSse();

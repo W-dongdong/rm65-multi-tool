@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <iomanip>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -89,7 +90,7 @@ public:
     std::string urdf_path = this->get_parameter("urdf_path").as_string();
     if (urdf_path.empty()) {
       urdf_path =
-        ament_index_cpp::get_package_share_directory("rm_description") + "/urdf/rm_65_6f.urdf";
+        ament_index_cpp::get_package_share_directory("rm_description") + "/urdf/rm_65_6fb.urdf";
     } else {
       urdf_path = expand_user_path(urdf_path);
     }
@@ -383,20 +384,29 @@ private:
         }
       }
 
-      for (const auto & s : loaded.samples) {
-        queue.push_back(s.q);
+      const auto scaled_main = SCurveTrajectoryPlanner::resample_for_speed_scale(
+        loaded.samples, 1.0 / control_rate_hz_, speed_scale);
+      for (const auto & q : scaled_main) {
+        queue.push_back(q);
       }
 
       replay_samples_ = std::move(queue);
       replay_idx_ = 0;
       replaying_ = true;
+      const double total_dur_s = static_cast<double>(replay_samples_.size()) / control_rate_hz_;
+      std::ostringstream oss;
+      oss << std::fixed << std::setprecision(1)
+          << "Replay started (" << replay_samples_.size() << " ticks, "
+          << total_dur_s << "s @ " << std::setprecision(2) << speed_scale << "x)";
       res->success = true;
-      res->message = "Replay started (" + std::to_string(replay_samples_.size()) + " ticks)";
+      res->message = oss.str();
       RCLCPP_INFO(
         this->get_logger(),
-        "Trajectory replay STARTED: dir=%s, ticks=%zu",
+        "Trajectory replay STARTED: dir=%s, ticks=%zu, dur=%.1fs, speed_scale=%.2fx",
         req->trajectory_dir.c_str(),
-        replay_samples_.size());
+        replay_samples_.size(),
+        total_dur_s,
+        speed_scale);
       return;
     }
 

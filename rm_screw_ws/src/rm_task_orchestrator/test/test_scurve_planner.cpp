@@ -22,7 +22,7 @@ namespace
 
 std::string get_rm65_urdf()
 {
-  return ament_index_cpp::get_package_share_directory("rm_description") + "/urdf/rm_65_6f.urdf";
+  return ament_index_cpp::get_package_share_directory("rm_description") + "/urdf/rm_65_6fb.urdf";
 }
 
 class TempDirGuard
@@ -370,4 +370,67 @@ TEST(SCurvePlannerTest, LinearSCurveTimeScalingRespectsJointLimits)
 }
 
 }  // namespace
+
+TEST(SCurvePlannerTest, SpeedScaleResamplingSlowsVelocityAndPreservesEndpoints)
+{
+  SCurveTrajectoryPlanner planner;
+  std::string err;
+  ASSERT_TRUE(planner.load_urdf_file(get_rm65_urdf(), err)) << err;
+
+  TaughtWaypoint w0;
+  w0.name = "start";
+  w0.role = "start";
+  w0.motion_type = "joint_scurve";
+  w0.stop_at_point = true;
+  w0.q = {0.0, 0.2, 1.1, 0.0, 1.6, 0.0};
+
+  TaughtWaypoint w1;
+  w1.name = "end";
+  w1.role = "end";
+  w1.motion_type = "joint_scurve";
+  w1.stop_at_point = true;
+  w1.q = {0.6, 0.45, 0.9, 0.3, 1.3, -0.4};
+
+  PlannedTrajectory traj;
+  ASSERT_TRUE(planner.plan_trajectory({w0, w1}, 0.02, 1.0, traj, err)) << err;
+  ASSERT_GT(traj.samples.size(), 10u);
+
+  auto max_fd_vel = [](const std::vector<std::array<double, 6>> & qs, double dt) {
+    double mv = 0.0;
+    for (std::size_t k = 1; k < qs.size(); ++k) {
+      for (std::size_t j = 0; j < 6; ++j) {
+        mv = std::max(mv, std::abs(qs[k][j] - qs[k - 1][j]) / dt);
+      }
+    }
+    return mv;
+  };
+
+  const auto exact = SCurveTrajectoryPlanner::resample_for_speed_scale(traj.samples, 0.02, 1.0);
+  EXPECT_EQ(exact.size(), traj.samples.size());
+  const double v_orig = max_fd_vel(exact, 0.02);
+  ASSERT_GT(v_orig, 0.1);
+
+  const auto slow_02 = SCurveTrajectoryPlanner::resample_for_speed_scale(traj.samples, 0.02, 0.2);
+  const int expected_02 = static_cast<int>(5 * (traj.samples.size() - 1) + 1);
+  EXPECT_NEAR(static_cast<double>(slow_02.size()), static_cast<double>(expected_02), 5.0);
+  for (std::size_t j = 0; j < 6; ++j) {
+    EXPECT_NEAR(slow_02.front()[j], traj.samples.front().q[j], 1e-9);
+    EXPECT_NEAR(slow_02.back()[j], traj.samples.back().q[j], 1e-9);
+  }
+  const double v_02 = max_fd_vel(slow_02, 0.02);
+  EXPECT_LE(v_02, 0.22 * v_orig);
+
+  const auto slow_05 = SCurveTrajectoryPlanner::resample_for_speed_scale(traj.samples, 0.02, 0.5);
+  const int expected_05 = static_cast<int>(2 * (traj.samples.size() - 1) + 1);
+  EXPECT_NEAR(static_cast<double>(slow_05.size()), static_cast<double>(expected_05), 4.0);
+  const double v_05 = max_fd_vel(slow_05, 0.02);
+  EXPECT_LE(v_05, 0.55 * v_orig);
+
+  std::cout << std::fixed << std::setprecision(4)
+            << "[TELEMETRY SpeedScale] orig=(" << exact.size() << " ticks, v=" << v_orig
+            << ") 0.5x=(" << slow_05.size() << " ticks, v=" << v_05
+            << ") 0.2x=(" << slow_02.size() << " ticks, v=" << v_02 << ")" << std::endl;
+}
+
 }  // namespace rm_task_orchestrator
+

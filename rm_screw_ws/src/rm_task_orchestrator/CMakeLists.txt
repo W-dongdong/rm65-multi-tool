@@ -69,6 +69,17 @@ rosidl_get_typesupport_target(cpp_typesupport_target
 )
 target_link_libraries(trajectory_recorder_replayer_node "${cpp_typesupport_target}")
 
+add_executable(plan_waypoints_cli
+  src/plan_waypoints_cli.cpp
+)
+target_link_libraries(plan_waypoints_cli
+  scurve_trajectory_planner
+  yaml-cpp
+)
+ament_target_dependencies(plan_waypoints_cli
+  ament_index_cpp
+)
+
 install(TARGETS
   scurve_trajectory_planner
   ARCHIVE DESTINATION lib
@@ -78,6 +89,7 @@ install(TARGETS
 
 install(TARGETS
   trajectory_recorder_replayer_node
+  plan_waypoints_cli
   DESTINATION lib/${PROJECT_NAME}
 )
 

@@ -17,7 +17,7 @@ namespace
 
 std::string get_rm65_urdf()
 {
-  return ament_index_cpp::get_package_share_directory("rm_description") + "/urdf/rm_65_6f.urdf";
+  return ament_index_cpp::get_package_share_directory("rm_description") + "/urdf/rm_65_6fb.urdf";
 }
 
 double rotation_error_deg(const Eigen::Quaterniond & q1, const Eigen::Quaterniond & q2)

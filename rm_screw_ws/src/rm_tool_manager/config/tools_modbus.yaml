@@ -4,7 +4,7 @@
 
 bus:
   transport_mode: "mock"        # "mock" | "rm_driver" | "serial_rtu"
-  controller_type: 4            # 4 = RM65-6F Gen-4 controller; 3 = Gen-3 controller
+  controller_type: 3            # 3 = RM65-6FB Gen-3 controller (verified on real arm); 4 = Gen-4 controller
   rm_driver_port_type: 1        # 1 = tool-end Modbus master; 0 = controller-end
   rm_driver_coil_on_value: 1    # value sent in rm_driver single-coil write (1 or 255/0xFF00 per firmware; verify on real arm)
   init_tool_voltage: true       # set RM65 flange 24V (type=3) once at startup; NEVER turned off during swaps

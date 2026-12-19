@@ -1,0 +1,279 @@
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <filesystem>
+#include <iomanip>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include <yaml-cpp/yaml.h>
+
+#include "rm_task_orchestrator/scurve_trajectory_planner.hpp"
+
+namespace fs = std::filesystem;
+
+namespace
+{
+std::string json_escape(const std::string & s)
+{
+  std::ostringstream oss;
+  for (unsigned char c : s) {
+    switch (c) {
+      case '"': oss << "\\\""; break;
+      case '\\': oss << "\\\\"; break;
+      case '\b': oss << "\\b"; break;
+      case '\f': oss << "\\f"; break;
+      case '\n': oss << "\\n"; break;
+      case '\r': oss << "\\r"; break;
+      case '\t': oss << "\\t"; break;
+      default:
+        if (c < 0x20) {
+          oss << "\\u" << std::hex << std::setw(4) << std::setfill('0') << static_cast<int>(c);
+        } else {
+          oss << static_cast<char>(c);
+        }
+    }
+  }
+  return oss.str();
+}
+
+void print_error_json(const std::string & msg)
+{
+  std::cout << "{\"ok\":false,\"message\":\"" << json_escape(msg) << "\"}\n";
+}
+
+bool read_q6_node(const YAML::Node & node, std::array<double, 6> & q_out)
+{
+  YAML::Node arr;
+  if (node["joints_rad"] && node["joints_rad"].IsSequence()) {
+    arr = node["joints_rad"];
+  } else if (node["q"] && node["q"].IsSequence()) {
+    arr = node["q"];
+  } else {
+    return false;
+  }
+  if (arr.size() < 6) {
+    return false;
+  }
+  for (std::size_t i = 0; i < 6; ++i) {
+    const double v = arr[i].as<double>();
+    if (!std::isfinite(v)) {
+      return false;
+    }
+    q_out[i] = v;
+  }
+  return true;
+}
+
+bool parse_waypoint(
+  const YAML::Node & n,
+  const std::string & default_name,
+  const std::string & default_role,
+  rm_task_orchestrator::TaughtWaypoint & wp)
+{
+  if (!n || !n.IsMap()) {
+    return false;
+  }
+  if (!read_q6_node(n, wp.q)) {
+    return false;
+  }
+  wp.name = (n["name"] && n["name"].IsScalar()) ? n["name"].as<std::string>() : default_name;
+  wp.role = (n["role"] && n["role"].IsScalar()) ? n["role"].as<std::string>() : default_role;
+  wp.motion_type =
+    (n["motion_type"] && n["motion_type"].IsScalar())
+      ? n["motion_type"].as<std::string>()
+      : "joint_scurve";
+  if (wp.motion_type != "joint_scurve" && wp.motion_type != "linear_scurve") {
+    wp.motion_type = "joint_scurve";
+  }
+  wp.stop_at_point =
+    (n["stop_at_point"] && n["stop_at_point"].IsScalar())
+      ? n["stop_at_point"].as<bool>()
+      : (wp.role == "start" || wp.role == "end");
+  wp.tool_action =
+    (n["tool_action"] && n["tool_action"].IsScalar())
+      ? n["tool_action"].as<std::string>()
+      : "none";
+  return true;
+}
+
+void apply_yaml_limits(
+  const std::string & cfg_path,
+  rm_task_orchestrator::PlannerLimits & limits,
+  double & control_rate_hz)
+{
+  if (cfg_path.empty() || !fs::is_regular_file(cfg_path)) {
+    return;
+  }
+  const YAML::Node root = YAML::LoadFile(cfg_path);
+  const YAML::Node p = root["trajectory_recorder_replayer_node"]["ros__parameters"];
+  if (!p || !p.IsMap()) {
+    return;
+  }
+  if (p["control_rate_hz"]) {
+    const double hz = p["control_rate_hz"].as<double>();
+    if (std::isfinite(hz) && hz >= 10.0 && hz <= 200.0) {
+      control_rate_hz = hz;
+    }
+  }
+  auto load_arr6 = [&](const char * key, std::array<double, 6> & dst) {
+    if (p[key] && p[key].IsSequence() && p[key].size() == 6) {
+      for (std::size_t i = 0; i < 6; ++i) {
+        const double v = p[key][i].as<double>();
+        if (std::isfinite(v) && v > 0.0) {
+          dst[i] = v;
+        }
+      }
+    }
+  };
+  load_arr6("max_joint_vel_rad_s", limits.max_joint_vel);
+  load_arr6("max_joint_acc_rad_s2", limits.max_joint_acc);
+  load_arr6("max_joint_jerk_rad_s3", limits.max_joint_jerk);
+
+  if (p["max_linear_vel_m_s"]) limits.max_linear_vel_m_s = p["max_linear_vel_m_s"].as<double>();
+  if (p["max_linear_acc_m_s2"]) limits.max_linear_acc_m_s2 = p["max_linear_acc_m_s2"].as<double>();
+  if (p["max_linear_jerk_m_s3"]) limits.max_linear_jerk_m_s3 = p["max_linear_jerk_m_s3"].as<double>();
+  if (p["tool_profile"]) limits.tool_profile = p["tool_profile"].as<std::string>();
+  if (p["tcp_offset_xyz"] && p["tcp_offset_xyz"].IsSequence() && p["tcp_offset_xyz"].size() == 3) {
+    limits.tcp_offset_xyz = Eigen::Vector3d(
+      p["tcp_offset_xyz"][0].as<double>(),
+      p["tcp_offset_xyz"][1].as<double>(),
+      p["tcp_offset_xyz"][2].as<double>());
+  }
+  if (p["enable_safety_height_guard"]) {
+    limits.enable_safety_height_guard = p["enable_safety_height_guard"].as<bool>();
+  }
+  if (p["enable_auto_arch_replan"]) {
+    limits.enable_auto_arch_replan = p["enable_auto_arch_replan"].as<bool>();
+  }
+  if (p["min_safe_z_m"]) limits.min_safe_z_m = p["min_safe_z_m"].as<double>();
+  if (p["safe_arch_z_m"]) limits.safe_arch_z_m = p["safe_arch_z_m"].as<double>();
+}
+}  // namespace
+
+int main(int argc, char ** argv)
+{
+  if (argc < 5 || argc > 6) {
+    print_error_json(
+      "Usage: plan_waypoints_cli <input_json_or_yaml> <out_dir> <session_name> <urdf_path> [config_yaml_path]");
+    return 1;
+  }
+
+  try {
+    const std::string input_path = argv[1];
+    const std::string out_dir = argv[2];
+    const std::string session_name = argv[3];
+    const std::string urdf_path = argv[4];
+    const std::string cfg_path = (argc == 6) ? argv[5] : "";
+
+    rm_task_orchestrator::PlannerLimits limits;
+    double control_rate_hz = 50.0;
+    apply_yaml_limits(cfg_path, limits, control_rate_hz);
+    const double dt_s = 1.0 / control_rate_hz;
+
+    rm_task_orchestrator::SCurveTrajectoryPlanner planner(limits);
+    std::string err;
+    if (!planner.load_urdf_file(urdf_path, err)) {
+      print_error_json("URDF load failed: " + err);
+      return 1;
+    }
+
+    const YAML::Node doc = YAML::LoadFile(input_path);
+    std::vector<rm_task_orchestrator::TaughtWaypoint> waypoints;
+
+    if (doc["checkpoints"] && doc["checkpoints"].IsSequence()) {
+      std::size_t idx = 0;
+      for (const auto & item : doc["checkpoints"]) {
+        rm_task_orchestrator::TaughtWaypoint wp;
+        ++idx;
+        if (!parse_waypoint(item, "CP" + std::to_string(idx), "checkpoint", wp)) {
+          print_error_json("Invalid checkpoint entry at index " + std::to_string(idx - 1));
+          return 1;
+        }
+        waypoints.push_back(wp);
+      }
+      if (doc["endpoint"] && doc["endpoint"].IsMap()) {
+        rm_task_orchestrator::TaughtWaypoint ep;
+        if (!parse_waypoint(doc["endpoint"], "终点", "end", ep)) {
+          print_error_json("Invalid endpoint entry");
+          return 1;
+        }
+        waypoints.push_back(ep);
+      }
+    } else if (doc["waypoints"] && doc["waypoints"].IsSequence()) {
+      std::size_t idx = 0;
+      for (const auto & item : doc["waypoints"]) {
+        rm_task_orchestrator::TaughtWaypoint wp;
+        ++idx;
+        if (!parse_waypoint(item, "wp" + std::to_string(idx), "checkpoint", wp)) {
+          print_error_json("Invalid waypoint entry at index " + std::to_string(idx - 1));
+          return 1;
+        }
+        waypoints.push_back(wp);
+      }
+    } else {
+      print_error_json("Input file must contain checkpoints/endpoint or waypoints");
+      return 1;
+    }
+
+    if (waypoints.size() < 2) {
+      print_error_json("Need at least 2 waypoints to plan S-curve trajectory");
+      return 1;
+    }
+
+    waypoints.front().role = "start";
+    waypoints.front().stop_at_point = true;
+    waypoints.back().role = "end";
+    waypoints.back().stop_at_point = true;
+
+    for (auto & wp : waypoints) {
+      if (!planner.compute_fk(wp.q, wp.pos, wp.quat)) {
+        print_error_json("FK computation failed for waypoint " + wp.name);
+        return 1;
+      }
+      wp.quat.normalize();
+    }
+
+    rm_task_orchestrator::PlannedTrajectory traj;
+    if (!planner.plan_trajectory(waypoints, dt_s, 1.0, traj, err)) {
+      print_error_json("S-curve planning failed: " + err);
+      return 1;
+    }
+
+    fs::create_directories(out_dir);
+    if (!rm_task_orchestrator::SCurveTrajectoryPlanner::save_flat_trajectory_folder(
+          out_dir, session_name, traj, err))
+    {
+      print_error_json("Failed to save trajectory folder: " + err);
+      return 1;
+    }
+
+    const auto & m = traj.metrics;
+    const double rad2deg = 180.0 / M_PI;
+    std::ostringstream oss;
+    oss << std::fixed;
+    oss << "{\"ok\":true"
+        << ",\"num_samples\":" << m.num_samples
+        << ",\"waypoint_count\":" << traj.waypoints.size()
+        << ",\"duration_sec\":" << std::setprecision(4) << m.duration_sec
+        << ",\"min_z_m\":" << std::setprecision(4) << m.min_arm_and_tool_z_m
+        << ",\"auto_arch_replans\":" << m.auto_arch_replans
+        << ",\"linear_time_scales\":" << m.linear_time_scales
+        << ",\"max_linear_lateral_err_mm\":" << std::setprecision(6) << m.max_linear_lateral_err_mm
+        << ",\"max_linear_rot_err_deg\":" << std::setprecision(6) << m.max_linear_rot_err_deg
+        << ",\"final_pos_err_rad\":" << std::setprecision(8) << m.final_pos_err_rad
+        << ",\"max_abs_vel_deg_s\":[";
+    for (std::size_t j = 0; j < 6; ++j) {
+      if (j > 0) oss << ',';
+      oss << std::setprecision(3) << (m.max_abs_vel[j] * rad2deg);
+    }
+    oss << "]}\n";
+    std::cout << oss.str();
+    return 0;
+  } catch (const std::exception & exc) {
+    print_error_json(std::string("Exception: ") + exc.what());
+    return 1;
+  }
+}

@@ -15,7 +15,7 @@ def generate_launch_description():
         [
             DeclareLaunchArgument(
                 "output_root_dir",
-                default_value="~/Desktop/robot_arm/trajectories_recording",
+                default_value="~/Desktop/robot_arm_dev/trajectories_recording",
             ),
             DeclareLaunchArgument("control_rate_hz", default_value="50.0"),
             Node(

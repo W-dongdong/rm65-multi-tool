@@ -20,6 +20,8 @@ def generate_launch_description():
                 "recordings_root",
                 default_value=os.path.expanduser("~/Desktop/robot_arm/data_recording"),
             ),
+            DeclareLaunchArgument("robot_ip", default_value="192.168.1.18"),
+            DeclareLaunchArgument("robot_port", default_value="8080"),
             Node(
                 package="rm_debug_ui",
                 executable="debug_ui_node",
@@ -32,6 +34,8 @@ def generate_launch_description():
                         "workspace_src_dir": LaunchConfiguration("workspace_src_dir"),
                         "trajectories_root": LaunchConfiguration("trajectories_root"),
                         "recordings_root": LaunchConfiguration("recordings_root"),
+                        "robot_ip": LaunchConfiguration("robot_ip"),
+                        "robot_port": LaunchConfiguration("robot_port"),
                     }
                 ],
             ),

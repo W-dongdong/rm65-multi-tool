@@ -167,6 +167,11 @@ public:
     const PlannedTrajectory & traj,
     std::string & error_out);
 
+  static std::vector<std::array<double, 6>> resample_for_speed_scale(
+    const std::vector<TrajectorySample> & samples,
+    double dt_ctrl_s,
+    double speed_scale);
+
   static bool load_flat_trajectory_folder(
     const std::string & dir_path,
     PlannedTrajectory & traj_out,

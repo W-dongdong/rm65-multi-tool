@@ -150,7 +150,7 @@ public:
     std::string urdf_path = expand_user(this->get_parameter("urdf_path").as_string());
     if (urdf_path.empty()) {
       urdf_path =
-        ament_index_cpp::get_package_share_directory("rm_description") + "/urdf/rm_65_6f.urdf";
+        ament_index_cpp::get_package_share_directory("rm_description") + "/urdf/rm_65_6fb.urdf";
     }
     std::string kdl_err;
     if (!kinematics_.load_urdf_file(urdf_path, kdl_err)) {

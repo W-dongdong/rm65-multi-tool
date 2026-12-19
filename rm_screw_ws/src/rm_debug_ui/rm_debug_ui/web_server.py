@@ -77,6 +77,15 @@ def create_http_server(
                 self._send_json(200, {"ok": True, "trajectories": yaml_store.list_trajectories()})
                 return
 
+            if path == "/api/trajectory/preview":
+                traj_dir = qs.get("dir", [""])[0]
+                self._send_json(200, yaml_store.read_trajectory_preview(traj_dir))
+                return
+
+            if path == "/api/ros/graph":
+                self._send_json(200, bridge.get_ros_graph(force=True))
+                return
+
             if path == "/api/stream":
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -118,6 +127,7 @@ def create_http_server(
                 if path == "/api/process/stop":
                     name = str(body.get("name", ""))
                     res = process_manager.stop(name)
+                    bridge.cleanup_module_cache(name)
                     bridge.log_event("info" if res.get("ok") else "warn", f"[进程启停] {res.get('message', '')}")
                     self._send_json(200, res)
                     return
@@ -154,6 +164,24 @@ def create_http_server(
 
                 if path == "/api/trajectory/replay":
                     self._send_json(200, bridge.call_trajectory_replay(body))
+                    return
+
+                if path == "/api/trajectory/plan":
+                    res = yaml_store.plan_trajectory_dir(str(body.get("dir", "")))
+                    bridge.log_event("info" if res.get("ok") else "warn", f"[轨迹规划] {res.get('message', '')}")
+                    self._send_json(200, res)
+                    return
+
+                if path == "/api/ghost/set":
+                    self._send_json(200, bridge.set_preview_ghost(body))
+                    return
+
+                if path == "/api/teach/control":
+                    self._send_json(200, bridge.teach_control(body))
+                    return
+
+                if path == "/api/teach/mode":
+                    self._send_json(200, bridge.teach_set_mode(body))
                     return
 
                 if path == "/api/recorder/control":
