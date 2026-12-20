@@ -25,7 +25,7 @@ spacemouse_teleop_node:
     - 1.0
     - 1.0
     - 1.0
-    deadzone: 0.8
+    deadzone: 0.0
     curve_exponent: 2.9
     alpha_up: 0.25
     alpha_down: 0.7
