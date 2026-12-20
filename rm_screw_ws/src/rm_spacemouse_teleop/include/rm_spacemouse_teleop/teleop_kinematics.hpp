@@ -125,9 +125,11 @@ public:
 
 private:
   bool init_from_tree(const KDL::Tree & tree, const urdf::Model & model, std::string & error_out);
+  void rebuild_chain_with_tcp();
 
   KinematicsConfig cfg_;
   bool initialized_{false};
+  KDL::Chain base_chain_;  // Cached base_link -> tip_link chain without tcp_offset
   KDL::Chain chain_;
   std::unique_ptr<KDL::ChainFkSolverPos_recursive> fk_solver_;
   std::unique_ptr<KDL::ChainJntToJacSolver> jac_solver_;

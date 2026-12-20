@@ -212,8 +212,10 @@ def launch_stack(
 ) -> subprocess.Popen:
     cmd = [
         "ros2", "launch", "rm_data_recorder", "data_recorder.launch.py",
+        "recorder_mode:=mcap",
         "enable_driver:=false",
         "enable_cameras:=false",
+        "record_cameras:=true",
         "enable_depth:=false",
         f"udp_cycle_ms:={udp_cycle_ms}",
         f"robot_record_rate_hz:={rate_hz}",

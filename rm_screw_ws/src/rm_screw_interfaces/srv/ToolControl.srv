@@ -3,13 +3,13 @@
 #
 # target: "quicklink" | "suction" | "gripper" | "screwdriver"
 # action:
-#   quicklink:   "mount" | "unmount" | "lock" | "unlock" | "power_on" | "power_off" | "status"
-#   suction:     "suck" | "release" | "stop" | "enable" | "status"
+#   quicklink:   "mount" | "unmount" | "lock" | "unlock" | "power_on" | "power_off" | "scan" | "detect" | "status"
+#   suction:     "suck" | "release" | "stop" | "enable" | "clear_fault" | "status"
 #   gripper:     "grasp" (force-controlled close + empty-grasp error_code=-10) |
 #                "move" | "open" | "close" | "enable" | "disable" | "clear_alarm" | "init" | "status"
 #   screwdriver:
 #     ESP32 backend: "next" (feed then wait feed_to_rotate_delay + ROTATE) |
-#                    "feed" (low-level NEXT only -> WAIT_ROTATE) |
+#                    "feed" (low-level NEXT only -> FEEDING -> WAIT_ROTATE) |
 #                    "rotate" (low-level ROTATE only) | "stop" | "status"
 #     legacy Modbus relay backend: "start" | "stop" | "reverse" | "status"
 string target

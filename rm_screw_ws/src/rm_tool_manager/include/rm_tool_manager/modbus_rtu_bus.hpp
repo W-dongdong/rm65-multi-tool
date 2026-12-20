@@ -28,15 +28,21 @@ struct BusResult
   BusError error{BusError::IO_ERROR};
   uint8_t exception_code{0};
   std::string detail;
+  bool allow_retry{true};
 
   static BusResult success()
   {
-    return BusResult{true, BusError::OK, 0, "ok"};
+    return BusResult{true, BusError::OK, 0, "ok", true};
   }
 
   static BusResult failure(BusError err, const std::string & msg, uint8_t exc = 0)
   {
-    return BusResult{false, err, exc, msg};
+    return BusResult{false, err, exc, msg, true};
+  }
+
+  static BusResult failure_no_retry(BusError err, const std::string & msg, uint8_t exc = 0)
+  {
+    return BusResult{false, err, exc, msg, false};
   }
 };
 
@@ -74,7 +80,8 @@ BusResult parse_rtu_response(
   uint16_t expected_quantity,
   uint16_t expected_write_addr,
   const std::vector<uint8_t> & rx_frame,
-  std::vector<uint16_t> * out_data);
+  std::vector<uint16_t> * out_data,
+  int32_t expected_write_value = -1);
 
 std::string bus_error_to_string(BusError err);
 
@@ -87,6 +94,10 @@ public:
   virtual std::string backend_name() const = 0;
 
   virtual BusResult initialize_bus() = 0;
+
+  virtual BusResult reset_bus() { return initialize_bus(); }
+
+  virtual bool wait_until_idle(int /*max_wait_ms*/) { return true; }
 
   virtual BusResult read_coils(
     uint8_t slave_id, uint16_t addr, uint16_t count, std::vector<uint8_t> & out_bits,
@@ -125,6 +136,10 @@ public:
     int max_retries = 2);
 
   BusResult initialize();
+
+  BusResult reset_bus();
+
+  bool wait_idle(int max_wait_ms);
 
   BusResult read_coils(
     uint8_t slave_id, uint16_t addr, uint16_t count, std::vector<uint8_t> & out_bits);

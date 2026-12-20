@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from collections import deque
 from datetime import datetime, timezone
+import math
 import os
 import re
 import shutil
@@ -14,6 +15,7 @@ from typing import Deque, Dict, List, Optional, Tuple
 import rclpy
 from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
+from rm_data_recorder.paths import resolve_default_output_root_dir
 from rm_screw_interfaces.msg import RecorderStatus, SyncedRobotState
 from rm_screw_interfaces.srv import RecordControl
 from sensor_msgs.msg import Image
@@ -25,13 +27,29 @@ def sanitize_session_name(name: str) -> str:
     return cleaned
 
 
+def _drain_stderr(pipe, tail: Deque[str]) -> None:
+    """Continuously drain subprocess stderr into a bounded ring buffer to prevent pipe deadlock."""
+    try:
+        for line in iter(pipe.readline, ""):
+            stripped = line.rstrip("\r\n")
+            if stripped:
+                tail.append(stripped)
+    except (ValueError, OSError):
+        pass
+    finally:
+        try:
+            pipe.close()
+        except Exception:
+            pass
+
+
 class BagRecorderNode(Node):
     """Lifecycle manager and health monitor for synchronized MCAP recording."""
 
     def __init__(self) -> None:
         super().__init__("bag_recorder_node")
 
-        self.declare_parameter("output_root_dir", "~/Desktop/robot_arm/data_recording")
+        self.declare_parameter("output_root_dir", "")
         self.declare_parameter("min_free_disk_gb", 10.0)
         self.declare_parameter("enable_depth", False)
         self.declare_parameter("auto_start", False)
@@ -43,14 +61,16 @@ class BagRecorderNode(Node):
         self.declare_parameter("camera_names", ["cam_wrist", "cam_overhead"])
         self.declare_parameter("camera_enabled", [True, True])
         self.declare_parameter("camera_serials", ["", ""])
-        self.declare_parameter("reserved_topics", ["/tool_manager/state", "/spacenav/twist"])
+        self.declare_parameter(
+            "reserved_topics",
+            ["/tool_manager/state", "/spacenav/twist", "/spacenav/joy"],
+        )
         self.declare_parameter("robot_state_stale_sec", 0.5)
         self.declare_parameter("camera_stale_sec", 1.0)
         self.declare_parameter("max_clock_skew_sec", 0.5)
 
-        self._output_root_dir = os.path.abspath(
-            os.path.expanduser(str(self.get_parameter("output_root_dir").value))
-        )
+        raw_root = str(self.get_parameter("output_root_dir").value)
+        self._output_root_dir = resolve_default_output_root_dir(raw_root)
         self._min_free_disk_gb = float(self.get_parameter("min_free_disk_gb").value)
         self._default_enable_depth = bool(self.get_parameter("enable_depth").value)
         self._auto_start = bool(self.get_parameter("auto_start").value)
@@ -76,6 +96,8 @@ class BagRecorderNode(Node):
 
         self._lock = threading.Lock()
         self._proc: Optional[subprocess.Popen] = None
+        self._stderr_tail: Deque[str] = deque(maxlen=200)
+        self._stderr_thread: Optional[threading.Thread] = None
         self._is_recording = False
         self._session_name = ""
         self._session_dir = ""
@@ -200,8 +222,12 @@ class BagRecorderNode(Node):
         if extra:
             meta.update(extra)
         meta_path = os.path.join(self._session_dir, "session_meta.yaml")
-        with open(meta_path, "w", encoding="utf-8") as f:
+        tmp_path = f"{meta_path}.tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
             yaml.safe_dump(meta, f, sort_keys=False, allow_unicode=True)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, meta_path)
 
     def start_recording(
         self, session_name: str = "", include_depth: bool = False
@@ -222,7 +248,7 @@ class BagRecorderNode(Node):
                     f"Insufficient disk space: {free_gb:.2f} GB < limit {self._min_free_disk_gb:.2f} GB",
                 )
 
-            stamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
+            stamp_str = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
             clean_name = sanitize_session_name(session_name)
             folder_name = f"{stamp_str}_{clean_name}" if clean_name else stamp_str
             session_dir = os.path.join(self._output_root_dir, folder_name)
@@ -250,13 +276,27 @@ class BagRecorderNode(Node):
             except Exception as exc:
                 return False, "", f"Failed to launch ros2 bag record: {exc}"
 
+            stderr_tail: Deque[str] = deque(maxlen=200)
+            stderr_thread: Optional[threading.Thread] = None
+            if proc.stderr is not None:
+                stderr_thread = threading.Thread(
+                    target=_drain_stderr,
+                    args=(proc.stderr, stderr_tail),
+                    daemon=True,
+                )
+                stderr_thread.start()
+
             time.sleep(0.35)
             ret = proc.poll()
             if ret is not None:
-                err_txt = proc.stderr.read() if proc.stderr else ""
-                return False, "", f"ros2 bag record exited early (code={ret}): {err_txt.strip()}"
+                if stderr_thread is not None:
+                    stderr_thread.join(timeout=1.0)
+                err_txt = "\n".join(stderr_tail).strip()
+                return False, "", f"ros2 bag record exited early (code={ret}): {err_txt}"
 
             self._proc = proc
+            self._stderr_tail = stderr_tail
+            self._stderr_thread = stderr_thread
             self._is_recording = True
             self._session_name = clean_name or folder_name
             self._session_dir = session_dir
@@ -282,6 +322,8 @@ class BagRecorderNode(Node):
                 return False, "", "No active recording session"
 
             proc = self._proc
+            stderr_thread = self._stderr_thread
+            stderr_tail = self._stderr_tail
             bag_dir = self._bag_dir
             duration_sec = time.monotonic() - self._start_mono
             total_frames = self._total_robot_frames_session
@@ -303,8 +345,17 @@ class BagRecorderNode(Node):
                 try:
                     proc.wait(timeout=5.0)
                 except subprocess.TimeoutExpired:
-                    os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-                    proc.wait(timeout=2.0)
+                    try:
+                        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    try:
+                        proc.wait(timeout=2.0)
+                    except subprocess.TimeoutExpired:
+                        pass
+
+            if stderr_thread is not None:
+                stderr_thread.join(timeout=1.0)
 
             stop_iso = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
             self._write_session_meta(
@@ -317,10 +368,11 @@ class BagRecorderNode(Node):
                     "return_code": proc.returncode,
                 }
             )
-            if proc.stderr:
-                proc.stderr.close()
+            if stderr_tail:
+                self.get_logger().debug(f"ros2 bag stderr tail: {' | '.join(list(stderr_tail)[-5:])}")
 
             self._proc = None
+            self._stderr_thread = None
             self._is_recording = False
             self.get_logger().info(
                 f"Recording STOPPED: bag={bag_dir}, duration={duration_sec:.2f}s, "
@@ -350,7 +402,33 @@ class BagRecorderNode(Node):
         msg.header.frame_id = "host"
 
         warnings: List[str] = []
+        crashed_stderr_thread: Optional[threading.Thread] = None
         with self._lock:
+            if self._is_recording and self._proc is not None and self._proc.poll() is not None:
+                rc = self._proc.returncode
+                duration_sec = max(0.0, now - self._start_mono)
+                stop_iso = datetime.now(timezone.utc).astimezone().isoformat(timespec="seconds")
+                tail_snapshot = list(self._stderr_tail)[-20:]
+                self._write_session_meta(
+                    {
+                        "status": "crashed",
+                        "stop_time": stop_iso,
+                        "duration_sec": round(duration_sec, 3),
+                        "total_robot_frames": self._total_robot_frames_session,
+                        "over_threshold_frames": self._over_threshold_frames_session,
+                        "return_code": rc,
+                        "stderr_tail": tail_snapshot,
+                    }
+                )
+                self.get_logger().error(
+                    f"ros2 bag record exited unexpectedly (code={rc}): {' | '.join(tail_snapshot[-5:])}"
+                )
+                crashed_stderr_thread = self._stderr_thread
+                self._stderr_thread = None
+                self._proc = None
+                self._is_recording = False
+                warnings.append(f"ros2 bag record exited unexpectedly (code={rc})")
+
             msg.is_recording = self._is_recording
             msg.session_name = self._session_name
             msg.bag_path = self._bag_dir
@@ -379,14 +457,16 @@ class BagRecorderNode(Node):
                 if (now - last_rx) <= self._camera_stale_sec:
                     online_cams.append(topic)
                     skew = self._cam_clock_skew.get(topic, 0.0)
-                    if skew > self._max_clock_skew_sec:
+                    if not math.isfinite(skew):
+                        warnings.append(f"Unstamped frame on {topic} (header.stamp=0)")
+                    elif skew > self._max_clock_skew_sec:
                         warnings.append(
                             f"Clock skew on {topic}: {skew:.3f}s (check global_time_enabled)"
                         )
             msg.online_camera_topics = sorted(online_cams)
 
-            if self._is_recording and self._proc is not None and self._proc.poll() is not None:
-                warnings.append(f"ros2 bag record exited unexpectedly (code={self._proc.returncode})")
+        if crashed_stderr_thread is not None:
+            crashed_stderr_thread.join(timeout=1.0)
 
         msg.warnings = warnings
         self._status_pub.publish(msg)

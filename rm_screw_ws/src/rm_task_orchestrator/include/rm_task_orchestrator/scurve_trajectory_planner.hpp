@@ -45,7 +45,7 @@ struct PlannerLimits
 struct TaughtWaypoint
 {
   std::string name;
-  std::string role{"checkpoint"};          // "start" | "checkpoint" | "end"
+  std::string role{"checkpoint"};          // "start" | "checkpoint" | "auto_arch" | "end"
   std::string motion_type{"joint_scurve"}; // "joint_scurve" | "linear_scurve"
   bool stop_at_point{false};
   std::array<double, 6> q{};
@@ -123,11 +123,13 @@ public:
 
   static Eigen::Vector3d default_tcp_offset_for_profile(const std::string & profile);
 
+  /// Compute TCP tip pose (flange pose + R_flange * limits_.tcp_offset_xyz).
   bool compute_fk(
     const std::array<double, 6> & q,
     Eigen::Vector3d & pos_out,
     Eigen::Quaterniond & quat_out) const;
 
+  /// Compute 6x6 geometric Jacobian at the TCP tip (J_v_tcp = J_v_flange - [R_tip * tcp]_x * J_w).
   bool compute_jacobian(
     const std::array<double, 6> & q,
     Eigen::Matrix<double, 6, 6> & jac_out) const;
@@ -137,6 +139,15 @@ public:
     double & min_clearance_z_out,
     Eigen::Vector3d & tool_tip_out) const;
 
+  bool check_joint_limits(
+    const std::array<double, 6> & q,
+    double margin_rad,
+    std::string & error_out) const;
+
+  bool validate_trajectory_limits(
+    const PlannedTrajectory & traj,
+    std::string & error_out) const;
+
   bool plan_trajectory(
     const std::vector<TaughtWaypoint> & waypoints,
     double dt_s,
@@ -145,6 +156,22 @@ public:
     std::string & error_out) const;
 
   bool plan_point_to_point(
+    const std::array<double, 6> & q_start,
+    const std::array<double, 6> & q_end,
+    double dt_s,
+    double speed_scale,
+    PlannedTrajectory & traj_out,
+    std::string & error_out) const;
+
+  /// Solve joint pose shifted vertically in base +Z by dz_m from q_ref while preserving XY and TCP orientation.
+  bool solve_vertical_offset_pose(
+    const std::array<double, 6> & q_ref,
+    double dz_m,
+    std::array<double, 6> & q_out,
+    std::string & error_out) const;
+
+  /// Return-to-start planner that can lift out of a minor min_safe_z_m dip on q_start.
+  bool plan_return_to_start(
     const std::array<double, 6> & q_start,
     const std::array<double, 6> & q_end,
     double dt_s,
@@ -177,11 +204,16 @@ public:
     PlannedTrajectory & traj_out,
     std::string & error_out);
 
+  const std::array<double, 6> & lower_limits() const { return urdf_lower_; }
+  const std::array<double, 6> & upper_limits() const { return urdf_upper_; }
+
 private:
   bool plan_trajectory_once(
     const std::vector<TaughtWaypoint> & wps,
     double dt_s,
     double scale,
+    const std::vector<bool> & zero_via_mask,
+    std::vector<bool> & overshoot_wp_out,
     PlannedTrajectory & traj_out,
     std::string & error_out) const;
 

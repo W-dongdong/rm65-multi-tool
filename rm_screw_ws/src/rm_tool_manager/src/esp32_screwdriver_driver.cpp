@@ -9,6 +9,8 @@
 #include <termios.h>
 #include <unistd.h>
 
+#include <rclcpp/rclcpp.hpp>
+
 namespace rm_tool_manager
 {
 
@@ -54,21 +56,74 @@ void trim_in_place(std::string & s)
   s = s.substr(begin, end - begin + 1);
 }
 
+rclcpp::Logger logger()
+{
+  return rclcpp::get_logger("esp32_screwdriver_driver");
+}
+
 }  // namespace
 
 Esp32ScrewdriverDriver::Esp32ScrewdriverDriver(const ScrewdriverConfig & cfg)
 : cfg_(cfg)
 {
   state_.state_name = "OFFLINE";
-  io_thread_ = std::thread([this]() {io_loop();});
+  if (::pipe(wakeup_fds_) == 0) {
+    for (int i = 0; i < 2; ++i) {
+      const int flags = ::fcntl(wakeup_fds_[i], F_GETFL, 0);
+      if (flags >= 0) {
+        ::fcntl(wakeup_fds_[i], F_SETFL, flags | O_NONBLOCK);
+      }
+      const int fd_flags = ::fcntl(wakeup_fds_[i], F_GETFD, 0);
+      if (fd_flags >= 0) {
+        ::fcntl(wakeup_fds_[i], F_SETFD, fd_flags | FD_CLOEXEC);
+      }
+    }
+  } else {
+    wakeup_fds_[0] = -1;
+    wakeup_fds_[1] = -1;
+  }
+  io_thread_ = std::thread([this]() { io_loop(); });
 }
 
 Esp32ScrewdriverDriver::~Esp32ScrewdriverDriver()
 {
   stop_.store(true);
+  wake_io();
   if (io_thread_.joinable()) {
     io_thread_.join();
   }
+  for (int i = 0; i < 2; ++i) {
+    if (wakeup_fds_[i] >= 0) {
+      ::close(wakeup_fds_[i]);
+      wakeup_fds_[i] = -1;
+    }
+  }
+}
+
+void Esp32ScrewdriverDriver::wake_io()
+{
+  if (wakeup_fds_[1] >= 0) {
+    const uint8_t byte = 1;
+    const ssize_t n = ::write(wakeup_fds_[1], &byte, 1);
+    (void)n;
+  }
+}
+
+void Esp32ScrewdriverDriver::drain_wakeup()
+{
+  if (wakeup_fds_[0] < 0) {
+    return;
+  }
+  uint8_t buf[64];
+  while (::read(wakeup_fds_[0], buf, sizeof(buf)) > 0) {
+    // drain all pending wake bytes
+  }
+}
+
+bool Esp32ScrewdriverDriver::in_rx_silence_grace(int64_t now_ms) const
+{
+  const int64_t until = rx_silence_grace_until_ms_.load();
+  return until > 0 && now_ms <= until;
 }
 
 bool Esp32ScrewdriverDriver::link_alive() const
@@ -80,7 +135,11 @@ bool Esp32ScrewdriverDriver::link_alive() const
   if (last_rx <= 0) {
     return false;
   }
-  return steady_now_ms() - last_rx <= std::max(1, cfg_.link_timeout_ms);
+  const int64_t now_ms = steady_now_ms();
+  if (in_rx_silence_grace(now_ms)) {
+    return true;
+  }
+  return now_ms - last_rx <= std::max(1, cfg_.link_timeout_ms);
 }
 
 uint64_t Esp32ScrewdriverDriver::next_seq()
@@ -140,6 +199,12 @@ void Esp32ScrewdriverDriver::close_serial()
 void Esp32ScrewdriverDriver::set_link_down(const std::string & reason)
 {
   link_ok_.store(false);
+  pulse_configured_ = false;
+  pulse_aborted_ = false;
+  pulse_pending_.store(false);
+  pulse_seq_.store(0);
+  pulse_ack_result_.store(0);
+  pulse_attempts_ = 0;
 
   {
     std::lock_guard<std::mutex> lock(state_mutex_);
@@ -148,6 +213,7 @@ void Esp32ScrewdriverDriver::set_link_down(const std::string & reason)
     state_.running = false;
     state_.relay_on = false;
     state_.torque_reached = false;
+    state_.fault_code = 0;
     state_.state_name = "OFFLINE";
   }
 
@@ -210,11 +276,14 @@ bool Esp32ScrewdriverDriver::write_all(const std::string & data)
 
 void Esp32ScrewdriverDriver::enqueue_line(const std::string & line)
 {
-  std::lock_guard<std::mutex> lock(out_mutex_);
-  if (out_queue_.size() >= 64) {
-    out_queue_.pop_front();
+  {
+    std::lock_guard<std::mutex> lock(out_mutex_);
+    if (out_queue_.size() >= 64) {
+      out_queue_.pop_front();
+    }
+    out_queue_.push_back(line);
   }
-  out_queue_.push_back(line);
+  wake_io();
 }
 
 void Esp32ScrewdriverDriver::apply_state_fields(const std::string & line, size_t start_token)
@@ -225,6 +294,7 @@ void Esp32ScrewdriverDriver::apply_state_fields(const std::string & line, size_t
   std::string phase;
   int relay = -1;
   int torque = -1;
+  int fault = -1;
 
   while (iss >> tok) {
     if (idx++ < start_token) {
@@ -243,6 +313,8 @@ void Esp32ScrewdriverDriver::apply_state_fields(const std::string & line, size_t
         relay = std::stoi(val);
       } else if (key == "torque") {
         torque = std::stoi(val);
+      } else if (key == "fault") {
+        fault = std::stoi(val);
       }
     } catch (const std::exception &) {
       // Ignore malformed fields from a noisy serial line.
@@ -260,7 +332,10 @@ void Esp32ScrewdriverDriver::apply_state_fields(const std::string & line, size_t
   if (torque >= 0) {
     state_.torque_reached = (torque != 0);
   }
-  if (!phase.empty() || relay >= 0 || torque >= 0) {
+  if (fault >= 0) {
+    state_.fault_code = static_cast<int32_t>(fault);
+  }
+  if (!phase.empty() || relay >= 0 || torque >= 0 || fault >= 0) {
     state_.online = true;
     state_.link_ok = true;
     state_.reverse = false;
@@ -269,6 +344,15 @@ void Esp32ScrewdriverDriver::apply_state_fields(const std::string & line, size_t
 
 void Esp32ScrewdriverDriver::resolve_pending(uint64_t seq, bool ok, const std::string & message)
 {
+  if (pulse_pending_.load() && seq == pulse_seq_.load()) {
+    if (!ok) {
+      std::lock_guard<std::mutex> lock(pulse_msg_mutex_);
+      pulse_ack_err_msg_ = message;
+    }
+    pulse_ack_result_.store(ok ? 1 : -1);
+    return;
+  }
+
   std::shared_ptr<PendingCommand> pending;
   {
     std::lock_guard<std::mutex> lock(pending_mutex_);
@@ -328,13 +412,23 @@ void Esp32ScrewdriverDriver::handle_line(const std::string & line)
   if (tag == "EVT") {
     last_rx_ms_.store(steady_now_ms());
     link_ok_.store(true);
+    std::string kind;
+    iss >> kind;
+    std::string detail;
+    std::getline(iss, detail);
+    trim_in_place(detail);
+    if (kind == "FAULT" || kind == "LINK_LOST" || kind == "RX_OVERFLOW") {
+      RCLCPP_WARN(logger(), "ESP32 %s: %s", kind.c_str(), detail.c_str());
+    } else {
+      RCLCPP_INFO(logger(), "ESP32 %s: %s", kind.c_str(), detail.c_str());
+    }
     return;
   }
 }
 
 void Esp32ScrewdriverDriver::maybe_send_ping(std::chrono::steady_clock::time_point now)
 {
-  if (fd_ < 0 || now < next_ping_) {
+  if (fd_ < 0 || suppress_ping_.load() || now < next_ping_) {
     return;
   }
   const std::string line = "PING " + std::to_string(next_seq()) + "\n";
@@ -349,29 +443,104 @@ void Esp32ScrewdriverDriver::maybe_send_ping(std::chrono::steady_clock::time_poi
   next_ping_ = now + period;
 }
 
+void Esp32ScrewdriverDriver::maybe_sync_pulse_config(std::chrono::steady_clock::time_point now)
+{
+  if (!link_ok_.load() || pulse_configured_ || pulse_aborted_ || fd_ < 0) {
+    return;
+  }
+
+  const int ack_res = pulse_ack_result_.load();
+  if (pulse_pending_.load()) {
+    if (ack_res == 1) {
+      pulse_pending_.store(false);
+      pulse_configured_ = true;
+      pulse_ack_result_.store(0);
+      RCLCPP_INFO(
+        logger(), "ESP32 PULSE config ACK OK (on=%dms, gap=%dms)",
+        std::max(0, cfg_.pulse_on_ms), std::max(0, cfg_.pulse_gap_ms));
+      return;
+    }
+    if (ack_res == -1) {
+      std::string err_msg;
+      {
+        std::lock_guard<std::mutex> lock(pulse_msg_mutex_);
+        err_msg = pulse_ack_err_msg_;
+      }
+      pulse_pending_.store(false);
+      pulse_aborted_ = true;
+      pulse_ack_result_.store(0);
+      RCLCPP_WARN(logger(), "ESP32 PULSE config rejected: %s", err_msg.c_str());
+      return;
+    }
+    const auto timeout = std::chrono::milliseconds(std::max(50, cfg_.command_timeout_ms));
+    if (now - pulse_sent_at_ < timeout) {
+      return;
+    }
+    // Timed out waiting for PULSE ACK; fall through to retry or abort.
+    pulse_pending_.store(false);
+  }
+
+  const int max_attempts = 1 + std::max(0, cfg_.command_retries);
+  if (pulse_attempts_ >= max_attempts) {
+    pulse_aborted_ = true;
+    RCLCPP_WARN(
+      logger(), "ESP32 PULSE config ACK timed out after %d attempt(s)", pulse_attempts_);
+    return;
+  }
+
+  const uint64_t seq = next_seq();
+  pulse_seq_.store(seq);
+  pulse_ack_result_.store(0);
+  pulse_pending_.store(true);
+  pulse_sent_at_ = now;
+  ++pulse_attempts_;
+
+  const std::string pulse_line = "PULSE " + std::to_string(seq) + " " +
+    std::to_string(std::max(0, cfg_.pulse_on_ms)) + " " +
+    std::to_string(std::max(0, cfg_.pulse_gap_ms)) + "\n";
+  if (!write_all(pulse_line)) {
+    set_link_down("PULSE config write failed");
+    close_serial();
+  }
+}
+
 void Esp32ScrewdriverDriver::io_loop()
 {
-  bool was_linked = false;
   while (!stop_.load()) {
     if (fd_ < 0) {
       if (!open_serial()) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        if (wakeup_fds_[0] >= 0) {
+          struct pollfd wpfd{};
+          wpfd.fd = wakeup_fds_[0];
+          wpfd.events = POLLIN;
+          ::poll(&wpfd, 1, 200);
+          drain_wakeup();
+        } else {
+          std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        }
         continue;
       }
       {
         std::lock_guard<std::mutex> lock(out_mutex_);
         out_queue_.clear();
       }
-      // 启动/重连后先同步到安全状态：STOP 不会在上钉前送钉。
-      const std::string stop_line = "STOP " + std::to_string(next_seq()) + "\n";
-      if (!write_all(stop_line)) {
-        set_link_down("initial STOP write failed");
+      pulse_configured_ = false;
+      pulse_aborted_ = false;
+      pulse_pending_.store(false);
+      pulse_seq_.store(0);
+      pulse_ack_result_.store(0);
+      pulse_attempts_ = 0;
+
+      // Probe current phase on connect/reconnect with STATUS — NEVER send STOP unconditionally,
+      // because pulling GPIO27 LOW in TORQUE_LATCHED would trigger unintended screw feeding!
+      const std::string status_line = "STATUS " + std::to_string(next_seq()) + "\n";
+      if (!write_all(status_line)) {
+        set_link_down("initial STATUS write failed");
         close_serial();
         continue;
       }
       next_ping_ = std::chrono::steady_clock::now();
       last_rx_ms_.store(0);
-      was_linked = false;
     }
 
     // Drain queued command frames.
@@ -400,11 +569,21 @@ void Esp32ScrewdriverDriver::io_loop()
     if (fd_ < 0) {
       continue;
     }
+    maybe_sync_pulse_config(now);
+    if (fd_ < 0) {
+      continue;
+    }
 
-    struct pollfd pfd{};
-    pfd.fd = fd_;
-    pfd.events = POLLIN;
-    const int pret = ::poll(&pfd, 1, 50);
+    struct pollfd pfds[2]{};
+    nfds_t nfds = 1;
+    pfds[0].fd = fd_;
+    pfds[0].events = POLLIN;
+    if (wakeup_fds_[0] >= 0) {
+      pfds[1].fd = wakeup_fds_[0];
+      pfds[1].events = POLLIN;
+      nfds = 2;
+    }
+    const int pret = ::poll(pfds, nfds, 50);
     if (pret < 0) {
       if (errno == EINTR) {
         continue;
@@ -413,13 +592,16 @@ void Esp32ScrewdriverDriver::io_loop()
       close_serial();
       continue;
     }
+    if (nfds == 2 && (pfds[1].revents & POLLIN) != 0) {
+      drain_wakeup();
+    }
     if (pret > 0) {
-      if ((pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+      if ((pfds[0].revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
         set_link_down("serial port disconnected");
         close_serial();
         continue;
       }
-      if ((pfd.revents & POLLIN) != 0) {
+      if ((pfds[0].revents & POLLIN) != 0) {
         char buf[512];
         const ssize_t n = ::read(fd_, buf, sizeof(buf));
         if (n > 0) {
@@ -450,26 +632,15 @@ void Esp32ScrewdriverDriver::io_loop()
       }
     }
 
-    const bool now_linked = link_ok_.load();
-    if (now_linked && !was_linked) {
-      // 每次连接建立/重新恢复后下发 YAML 中的双脉冲参数；PULSE 不改变状态机状态。
-      const std::string pulse_line = "PULSE " + std::to_string(next_seq()) + " " +
-        std::to_string(std::max(0, cfg_.pulse_on_ms)) + " " +
-        std::to_string(std::max(0, cfg_.pulse_gap_ms)) + "\n";
-      if (!write_all(pulse_line)) {
-        set_link_down("PULSE config write failed");
-        close_serial();
-        was_linked = false;
-        continue;
-      }
-    }
-    was_linked = now_linked;
+    // Re-check pulse ACK immediately after reading so we don't wait for the next poll tick.
+    maybe_sync_pulse_config(std::chrono::steady_clock::now());
 
+    const int64_t now_ms = steady_now_ms();
     if (link_ok_.load() && last_rx_ms_.load() > 0 &&
-      steady_now_ms() - last_rx_ms_.load() > std::max(1, cfg_.link_timeout_ms))
+      !in_rx_silence_grace(now_ms) &&
+      now_ms - last_rx_ms_.load() > std::max(1, cfg_.link_timeout_ms))
     {
       set_link_down("heartbeat/state timeout");
-      was_linked = false;
     }
   }
 
@@ -489,6 +660,39 @@ DriverResult Esp32ScrewdriverDriver::transact(const char * command)
     pending_[seq] = pending;
   }
 
+  const bool is_next_cmd = (std::strcmp(command, "NEXT") == 0);
+  int eff_timeout_ms = std::max(1, cfg_.command_timeout_ms);
+  if (is_next_cmd) {
+    // Flashed ESP32 firmware runs blocking delay() inside doublePulseFeed().
+    // Extend both command timeout and RX-silence grace window, and pause PING frames.
+    const int64_t block_ms =
+      2LL * std::max(0, cfg_.pulse_on_ms) + std::max(0, cfg_.pulse_gap_ms);
+    const int64_t min_next_timeout_ms =
+      block_ms + std::max(500, cfg_.link_timeout_ms) + 500;
+    eff_timeout_ms = std::max(eff_timeout_ms, static_cast<int>(min_next_timeout_ms));
+  }
+
+  struct NextSilenceGuard
+  {
+    std::atomic<bool> & suppress_ping;
+    std::atomic<int64_t> & grace_until;
+    bool active;
+    NextSilenceGuard(std::atomic<bool> & sp, std::atomic<int64_t> & gu, bool a)
+    : suppress_ping(sp), grace_until(gu), active(a)
+    {
+      if (active) {
+        suppress_ping.store(true);
+      }
+    }
+    ~NextSilenceGuard()
+    {
+      if (active) {
+        grace_until.store(0);
+        suppress_ping.store(false);
+      }
+    }
+  } silence_guard(suppress_ping_, rx_silence_grace_until_ms_, is_next_cmd);
+
   const std::string line = std::string(command) + " " + std::to_string(seq) + "\n";
   const int attempts = 1 + std::max(0, cfg_.command_retries);
   DriverResult last_result = DriverResult::failure("ESP32 command failed");
@@ -497,15 +701,18 @@ DriverResult Esp32ScrewdriverDriver::transact(const char * command)
     if (attempt > 0 && !link_alive()) {
       break;
     }
+    if (is_next_cmd) {
+      rx_silence_grace_until_ms_.store(steady_now_ms() + eff_timeout_ms);
+    }
     enqueue_line(line);
     std::unique_lock<std::mutex> lock(pending->mutex);
-    const auto timeout_ms = std::chrono::milliseconds(std::max(1, cfg_.command_timeout_ms));
-    if (pending->cv.wait_for(lock, timeout_ms, [&]() {return pending->done;})) {
+    const auto timeout_ms = std::chrono::milliseconds(eff_timeout_ms);
+    if (pending->cv.wait_for(lock, timeout_ms, [&]() { return pending->done; })) {
       if (pending->ok) {
         last_result = DriverResult::success();
       } else {
-        last_result = DriverResult::failure(pending->message.empty() ?
-            "ESP32 rejected command" : pending->message);
+        last_result = DriverResult::failure(
+          pending->message.empty() ? "ESP32 rejected command" : pending->message);
       }
       break;
     }
@@ -576,16 +783,9 @@ ScrewdriverState Esp32ScrewdriverDriver::state() const
 
 void Esp32ScrewdriverDriver::mark_offline()
 {
-  std::lock_guard<std::mutex> lock(state_mutex_);
-  state_.online = false;
-  state_.link_ok = false;
-  state_.running = false;
-  state_.relay_on = false;
-  state_.torque_reached = false;
-  state_.reverse = false;
-  state_.elapsed_s = 0.0;
-  state_.target_duration_s = 0.0;
-  state_.state_name = "OFFLINE";
+  // USB-backed ESP32 remains powered and independent of QuickLink 24V power.
+  // Do NOT wipe cached phase/relay state when QuickLink calls mark_offline().
+  // True serial link loss is handled exclusively by set_link_down().
 }
 
 }  // namespace rm_tool_manager

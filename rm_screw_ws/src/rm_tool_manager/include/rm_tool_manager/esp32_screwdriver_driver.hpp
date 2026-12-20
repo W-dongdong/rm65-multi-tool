@@ -51,6 +51,8 @@ private:
   void io_loop();
   bool open_serial();
   void close_serial();
+  void wake_io();
+  void drain_wakeup();
   void set_link_down(const std::string & reason);
   void handle_line(const std::string & line);
   void apply_state_fields(const std::string & line, size_t start_token);
@@ -58,21 +60,39 @@ private:
   void enqueue_line(const std::string & line);
   bool write_all(const std::string & data);
   void maybe_send_ping(std::chrono::steady_clock::time_point now);
+  void maybe_sync_pulse_config(std::chrono::steady_clock::time_point now);
   DriverResult transact(const char * command);
   uint64_t next_seq();
   bool link_alive() const;
+  bool in_rx_silence_grace(int64_t now_ms) const;
 
   ScrewdriverConfig cfg_;
   std::thread io_thread_;
   std::atomic<bool> stop_{false};
   std::atomic<bool> link_ok_{false};
   std::atomic<int64_t> last_rx_ms_{0};
+  // Grace deadline & ping suppression while flashed ESP32 executes blocking doublePulseFeed().
+  std::atomic<int64_t> rx_silence_grace_until_ms_{0};
+  std::atomic<bool> suppress_ping_{false};
   std::atomic<uint64_t> next_seq_{1};
 
-  // Serial fd is owned and touched only by io_thread_.
+  // Wakeup pipe interrupts poll() immediately on enqueue_line() / destructor.
+  int wakeup_fds_[2]{-1, -1};
+
+  // Serial fd and pulse-sync state are owned and touched only by io_thread_.
   int fd_{-1};
   std::string rx_buffer_;
   std::chrono::steady_clock::time_point next_ping_{};
+
+  bool pulse_configured_{false};
+  bool pulse_aborted_{false};
+  std::atomic<bool> pulse_pending_{false};
+  std::atomic<uint64_t> pulse_seq_{0};
+  std::atomic<int> pulse_ack_result_{0};  // 0=none, 1=ok, -1=err
+  std::mutex pulse_msg_mutex_;
+  std::string pulse_ack_err_msg_;
+  int pulse_attempts_{0};
+  std::chrono::steady_clock::time_point pulse_sent_at_{};
 
   std::mutex out_mutex_;
   std::deque<std::string> out_queue_;

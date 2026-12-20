@@ -82,6 +82,19 @@ TEST(ModbusBusTest, ParseRtuResponseDetectsErrorsAndExceptions)
   EXPECT_FALSE(r.ok);
   EXPECT_EQ(r.error, BusError::EXCEPTION_RESPONSE);
   EXPECT_EQ(r.exception_code, 0x04);
+
+  // FC 0x05 echoed value mismatch must be rejected
+  auto bad_coil_echo = with_crc({0x01, 0x05, 0x00, 0x00, 0x00, 0x00});
+  r = parse_rtu_response(1, 0x05, 1, 0x0000, bad_coil_echo, nullptr, 0xFF00);
+  EXPECT_FALSE(r.ok);
+  EXPECT_EQ(r.error, BusError::FRAME_ERROR);
+
+  // FC 0x06 echoed value match succeeds, mismatch fails
+  auto reg_echo = with_crc({0x01, 0x06, 0x01, 0x00, 0x00, 0x01});
+  EXPECT_TRUE(parse_rtu_response(1, 0x06, 1, 0x0100, reg_echo, nullptr, 0x0001).ok);
+  r = parse_rtu_response(1, 0x06, 1, 0x0100, reg_echo, nullptr, 0x0002);
+  EXPECT_FALSE(r.ok);
+  EXPECT_EQ(r.error, BusError::FRAME_ERROR);
 }
 
 TEST(ModbusBusTest, SerialRtuTransportOverPtyWithNoiseAndRetry)
@@ -151,8 +164,6 @@ TEST(ModbusBusTest, SerialRtuTransportOverPtyWithNoiseAndRetry)
       }
     }
   });
-
-
 
   uint16_t fw = 0;
   const auto r1 = bus.read_holding_register(1, 0x0001, fw);

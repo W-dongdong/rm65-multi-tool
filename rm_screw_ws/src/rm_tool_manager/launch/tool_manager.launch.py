@@ -14,10 +14,10 @@ def generate_launch_description():
     return LaunchDescription(
         [
             DeclareLaunchArgument("config_file", default_value=default_cfg),
-            DeclareLaunchArgument("transport_mode", default_value="mock"),
-            DeclareLaunchArgument("serial_port", default_value="/dev/ttyUSB0"),
+            DeclareLaunchArgument("transport_mode", default_value=""),
+            DeclareLaunchArgument("serial_port", default_value=""),
             DeclareLaunchArgument("controller_type", default_value="-1"),
-            DeclareLaunchArgument("heartbeat_hz", default_value="8.0"),
+            DeclareLaunchArgument("heartbeat_hz", default_value="-1.0"),
             # [TEMP_BENCH_BYPASS] Remove after bench testing.
             DeclareLaunchArgument("bench_bypass_interlocks", default_value="false"),
             DeclareLaunchArgument("screwdriver_bench_mode", default_value="false"),

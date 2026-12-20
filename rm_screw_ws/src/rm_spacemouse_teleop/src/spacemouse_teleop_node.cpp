@@ -1,8 +1,12 @@
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
+#include <cstdlib>
 #include <ctime>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -10,6 +14,7 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <Eigen/Dense>
@@ -19,8 +24,8 @@
 
 #include "geometry_msgs/msg/pose.hpp"
 #include "geometry_msgs/msg/twist.hpp"
-#include "rclcpp/rclcpp.hpp"
 #include "rcl_interfaces/msg/set_parameters_result.hpp"
+#include "rclcpp/rclcpp.hpp"
 #include "rm_ros_interfaces/msg/cartepos.hpp"
 #include "rm_ros_interfaces/msg/jointpos.hpp"
 #include "sensor_msgs/msg/joint_state.hpp"
@@ -72,6 +77,58 @@ std::string expand_user(const std::string & path)
   return path;
 }
 
+std::string resolve_repo_root(const std::string & pkg_name)
+{
+  const char * env_root = std::getenv("RM_REPO_ROOT");
+  if (env_root != nullptr && env_root[0] != '\0') {
+    const fs::path p = expand_user(env_root);
+    std::error_code ec;
+    if (fs::is_directory(p, ec)) {
+      return p.string();
+    }
+  }
+
+  try {
+    fs::path p = ament_index_cpp::get_package_share_directory(pkg_name);
+    // Walk up from <repo>/rm_screw_ws/install/<pkg>/share/<pkg>
+    for (int i = 0; i < 6 && p.has_parent_path(); ++i) {
+      if (p.filename() == "rm_screw_ws") {
+        const fs::path candidate = p.parent_path();
+        std::error_code ec;
+        if (fs::is_directory(candidate, ec)) {
+          return candidate.string();
+        }
+        break;
+      }
+      p = p.parent_path();
+    }
+    fs::path fallback = ament_index_cpp::get_package_share_directory(pkg_name);
+    for (int i = 0; i < 4 && fallback.has_parent_path(); ++i) {
+      fallback = fallback.parent_path();
+    }
+    std::error_code ec;
+    if (fs::is_directory(fallback / "rm_screw_ws", ec)) {
+      return fallback.string();
+    }
+  } catch (const std::exception &) {
+  }
+
+  const fs::path dev_path = expand_user("~/Desktop/robot_arm_dev");
+  std::error_code ec;
+  if (fs::is_directory(dev_path, ec)) {
+    return dev_path.string();
+  }
+  return expand_user("~/Desktop/robot_arm");
+}
+
+struct WaypointSaveJob
+{
+  Eigen::Matrix<double, 6, 1> q{Eigen::Matrix<double, 6, 1>::Zero()};
+  Eigen::Vector3d p{Eigen::Vector3d::Zero()};
+  Eigen::Quaterniond quat{Eigen::Quaterniond::Identity()};
+  std::string timestamp_iso;
+};
+
 }  // namespace
 
 class SpaceMouseTeleopNode : public rclcpp::Node
@@ -86,11 +143,11 @@ public:
     this->declare_parameter<double>("control_rate_hz", 50.0);
     this->declare_parameter<bool>("canfd_follow", false);
     this->declare_parameter<double>("watchdog_timeout_ms", 150.0);
+    this->declare_parameter<double>("joint_state_timeout_ms", 500.0);
     this->declare_parameter<bool>("require_deadman", true);
     this->declare_parameter<int>("deadman_button_index", 0);
     this->declare_parameter<int>("waypoint_button_index", 1);
-    this->declare_parameter<std::string>(
-      "waypoints_file", "~/Desktop/robot_arm/config/taught_waypoints.yaml");
+    this->declare_parameter<std::string>("waypoints_file", "");
     this->declare_parameter<std::vector<int64_t>>("axis_map", {0, 1, 2, 3, 4, 5});
     this->declare_parameter<std::vector<double>>("axis_signs", {1.0, 1.0, 1.0, 1.0, 1.0, 1.0});
     this->declare_parameter<double>("deadzone", 0.08);
@@ -112,10 +169,16 @@ public:
     control_rate_hz_ = std::max(5.0, this->get_parameter("control_rate_hz").as_double());
     canfd_follow_ = this->get_parameter("canfd_follow").as_bool();
     watchdog_timeout_ms_ = this->get_parameter("watchdog_timeout_ms").as_double();
+    joint_state_timeout_ms_ = this->get_parameter("joint_state_timeout_ms").as_double();
     require_deadman_ = this->get_parameter("require_deadman").as_bool();
     deadman_btn_idx_ = static_cast<int>(this->get_parameter("deadman_button_index").as_int());
     waypoint_btn_idx_ = static_cast<int>(this->get_parameter("waypoint_button_index").as_int());
     waypoints_file_ = expand_user(this->get_parameter("waypoints_file").as_string());
+    if (waypoints_file_.empty()) {
+      waypoints_file_ =
+        (fs::path(resolve_repo_root("rm_spacemouse_teleop")) / "config" / "taught_waypoints.yaml")
+          .string();
+    }
     max_joint_lead_rad_ = this->get_parameter("max_joint_lead_rad").as_double();
     trace_csv_path_ = expand_user(this->get_parameter("trace_csv_path").as_string());
 
@@ -170,28 +233,43 @@ public:
       }
     }
 
+    // Start background writer thread so YAML disk I/O never blocks ROS callbacks.
+    save_thread_ = std::thread(&SpaceMouseTeleopNode::waypoint_writer_loop, this);
+
+    // Latest-only QoS on SpaceMouse inputs to prevent command lag buildup.
+    const auto latest_qos = rclcpp::QoS(rclcpp::KeepLast(1));
+
     sub_twist_ = this->create_subscription<geometry_msgs::msg::Twist>(
-      "/spacenav/twist", 10,
+      "/spacenav/twist", latest_qos,
       [this](const geometry_msgs::msg::Twist::SharedPtr msg) {
+        const std::array<double, 6> vals{
+          msg->linear.x, msg->linear.y, msg->linear.z,
+          msg->angular.x, msg->angular.y, msg->angular.z};
+        for (double v : vals) {
+          if (!std::isfinite(v)) {
+            RCLCPP_WARN_THROTTLE(
+              this->get_logger(), *this->get_clock(), 1000,
+              "Rejecting non-finite /spacenav/twist message");
+            return;
+          }
+        }
         std::lock_guard<std::mutex> lock(data_mutex_);
-        raw_twist_(0) = msg->linear.x;
-        raw_twist_(1) = msg->linear.y;
-        raw_twist_(2) = msg->linear.z;
-        raw_twist_(3) = msg->angular.x;
-        raw_twist_(4) = msg->angular.y;
-        raw_twist_(5) = msg->angular.z;
+        for (int i = 0; i < 6; ++i) {
+          raw_twist_(i) = vals[static_cast<std::size_t>(i)];
+        }
         has_twist_ = true;
         last_twist_mono_ns_ = mono_now_ns();
       });
 
     sub_joy_ = this->create_subscription<sensor_msgs::msg::Joy>(
-      "/spacenav/joy", 10,
+      "/spacenav/joy", latest_qos,
       [this](const sensor_msgs::msg::Joy::SharedPtr msg) {
         bool save_requested = false;
         {
           std::lock_guard<std::mutex> lock(data_mutex_);
           last_joy_ = *msg;
           has_joy_ = true;
+          last_joy_mono_ns_ = mono_now_ns();
           const bool wp_down =
             waypoint_btn_idx_ >= 0 &&
             static_cast<std::size_t>(waypoint_btn_idx_) < msg->buttons.size() &&
@@ -202,7 +280,7 @@ public:
           prev_waypoint_btn_ = wp_down;
         }
         if (save_requested) {
-          save_current_waypoint();
+          enqueue_current_waypoint_save();
         }
       });
 
@@ -212,12 +290,12 @@ public:
         if (msg->position.size() < 6) {
           return;
         }
-        std::lock_guard<std::mutex> lock(data_mutex_);
+        Eigen::Matrix<double, 6, 1> q_tmp;
+        bool matched_all = false;
         if (msg->name.size() == msg->position.size()) {
           static const std::array<std::string, 6> expected{
             "joint1", "joint2", "joint3", "joint4", "joint5", "joint6"};
-          bool matched_all = true;
-          Eigen::Matrix<double, 6, 1> q_tmp;
+          matched_all = true;
           for (std::size_t i = 0; i < 6; ++i) {
             auto it = std::find(msg->name.begin(), msg->name.end(), expected[i]);
             if (it == msg->name.end()) {
@@ -227,25 +305,50 @@ public:
             const std::size_t idx = static_cast<std::size_t>(std::distance(msg->name.begin(), it));
             q_tmp(static_cast<int>(i)) = msg->position[idx];
           }
-          if (matched_all) {
-            q_actual_ = q_tmp;
-            has_joint_state_ = true;
-            return;
+        }
+        if (!matched_all) {
+          for (int i = 0; i < 6; ++i) {
+            q_tmp(i) = msg->position[static_cast<std::size_t>(i)];
           }
         }
         for (int i = 0; i < 6; ++i) {
-          q_actual_(i) = msg->position[static_cast<std::size_t>(i)];
+          if (!std::isfinite(q_tmp(i))) {
+            RCLCPP_WARN_THROTTLE(
+              this->get_logger(), *this->get_clock(), 1000,
+              "Rejecting non-finite /joint_states message");
+            return;
+          }
         }
+        std::lock_guard<std::mutex> lock(data_mutex_);
+        q_actual_ = q_tmp;
         has_joint_state_ = true;
+        last_joint_state_mono_ns_ = mono_now_ns();
       });
 
     sub_arm_pose_ = this->create_subscription<geometry_msgs::msg::Pose>(
       "/rm_driver/udp_arm_position", 50,
       [this](const geometry_msgs::msg::Pose::SharedPtr msg) {
+        if (!std::isfinite(msg->position.x) || !std::isfinite(msg->position.y) ||
+            !std::isfinite(msg->position.z) || !std::isfinite(msg->orientation.x) ||
+            !std::isfinite(msg->orientation.y) || !std::isfinite(msg->orientation.z) ||
+            !std::isfinite(msg->orientation.w))
+        {
+          RCLCPP_WARN_THROTTLE(
+            this->get_logger(), *this->get_clock(), 1000,
+            "Rejecting non-finite /rm_driver/udp_arm_position message");
+          return;
+        }
+        const Eigen::Quaterniond q_in(
+          msg->orientation.w, msg->orientation.x, msg->orientation.y, msg->orientation.z);
+        if (q_in.squaredNorm() < 1e-9) {
+          RCLCPP_WARN_THROTTLE(
+            this->get_logger(), *this->get_clock(), 1000,
+            "Rejecting zero-norm quaternion on /rm_driver/udp_arm_position");
+          return;
+        }
         std::lock_guard<std::mutex> lock(data_mutex_);
         p_actual_ = Eigen::Vector3d(msg->position.x, msg->position.y, msg->position.z);
-        quat_actual_ = Eigen::Quaterniond(
-          msg->orientation.w, msg->orientation.x, msg->orientation.y, msg->orientation.z).normalized();
+        quat_actual_ = q_in.normalized();
         has_arm_pose_ = true;
       });
 
@@ -253,6 +356,7 @@ public:
       "/rm_driver/movej_canfd_cmd", 10);
     pub_movep_ = this->create_publisher<rm_ros_interfaces::msg::Cartepos>(
       "/rm_driver/movep_canfd_cmd", 10);
+    // Keep publisher declared for interface visibility; NEVER publish on deadman release/watchdog.
     pub_stop_ = this->create_publisher<std_msgs::msg::Empty>(
       "/rm_driver/move_stop_cmd", 10);
 
@@ -265,73 +369,91 @@ public:
         KinematicsConfig new_kcfg = kinematics_.config();
         bool new_req_deadman = require_deadman_;
         double new_watchdog_ms = watchdog_timeout_ms_;
+        double new_js_timeout_ms = joint_state_timeout_ms_;
+        bool tcp_changed = false;
 
         for (const auto & p : params) {
           const std::string & name = p.get_name();
           if (name == "speed_scale") {
             const double v = p.as_double();
-            if (v <= 0.0 || v > 2.0) {
+            if (!std::isfinite(v) || v <= 0.0 || v > 2.0) {
               res.successful = false;
-              res.reason = "speed_scale must be in (0.0, 2.0]";
+              res.reason = "speed_scale must be finite and in (0.0, 2.0]";
               return res;
             }
             new_scfg.speed_scale = v;
           } else if (name == "max_linear_vel_m_s") {
             const double v = p.as_double();
-            if (v <= 0.0 || v > 0.5) {
+            if (!std::isfinite(v) || v <= 0.0 || v > 0.5) {
               res.successful = false;
-              res.reason = "max_linear_vel_m_s must be in (0.0, 0.5]";
+              res.reason = "max_linear_vel_m_s must be finite and in (0.0, 0.5]";
               return res;
             }
             new_scfg.max_linear_vel_m_s = v;
           } else if (name == "max_angular_vel_rad_s") {
             const double v = p.as_double();
-            if (v <= 0.0 || v > 2.0) {
+            if (!std::isfinite(v) || v <= 0.0 || v > 2.0) {
               res.successful = false;
-              res.reason = "max_angular_vel_rad_s must be in (0.0, 2.0]";
+              res.reason = "max_angular_vel_rad_s must be finite and in (0.0, 2.0]";
               return res;
             }
             new_scfg.max_angular_vel_rad_s = v;
           } else if (name == "deadzone") {
             const double v = p.as_double();
-            if (v < 0.0 || v >= 0.9) {
+            if (!std::isfinite(v) || v < 0.0 || v >= 0.9) {
               res.successful = false;
-              res.reason = "deadzone must be in [0.0, 0.9)";
+              res.reason = "deadzone must be finite and in [0.0, 0.9)";
               return res;
             }
             new_scfg.deadzone = v;
           } else if (name == "curve_exponent") {
             const double v = p.as_double();
-            if (v < 1.0 || v > 4.0) {
+            if (!std::isfinite(v) || v < 1.0 || v > 4.0) {
               res.successful = false;
-              res.reason = "curve_exponent must be in [1.0, 4.0]";
+              res.reason = "curve_exponent must be finite and in [1.0, 4.0]";
               return res;
             }
             new_scfg.curve_exponent = v;
           } else if (name == "alpha_up") {
             const double v = p.as_double();
-            if (v <= 0.0 || v > 1.0) {
+            if (!std::isfinite(v) || v <= 0.0 || v > 1.0) {
               res.successful = false;
-              res.reason = "alpha_up must be in (0.0, 1.0]";
+              res.reason = "alpha_up must be finite and in (0.0, 1.0]";
               return res;
             }
             new_scfg.alpha_up = v;
           } else if (name == "alpha_down") {
             const double v = p.as_double();
-            if (v <= 0.0 || v > 1.0) {
+            if (!std::isfinite(v) || v <= 0.0 || v > 1.0) {
               res.successful = false;
-              res.reason = "alpha_down must be in (0.0, 1.0]";
+              res.reason = "alpha_down must be finite and in (0.0, 1.0]";
               return res;
             }
             new_scfg.alpha_down = v;
           } else if (name == "min_z_m") {
             const double v = p.as_double();
-            if (v < -0.2 || v > 1.0) {
+            if (!std::isfinite(v) || v < -0.2 || v > 1.0) {
               res.successful = false;
-              res.reason = "min_z_m must be in [-0.2, 1.0]";
+              res.reason = "min_z_m must be finite and in [-0.2, 1.0]";
               return res;
             }
             new_kcfg.min_z_m = v;
+          } else if (name == "sigma_stop") {
+            const double v = p.as_double();
+            if (!std::isfinite(v) || v <= 0.0 || v > 0.5) {
+              res.successful = false;
+              res.reason = "sigma_stop must be finite and in (0.0, 0.5]";
+              return res;
+            }
+            new_kcfg.sigma_stop = v;
+          } else if (name == "sigma_warn") {
+            const double v = p.as_double();
+            if (!std::isfinite(v) || v <= 0.0 || v > 1.0) {
+              res.successful = false;
+              res.reason = "sigma_warn must be finite and in (0.0, 1.0]";
+              return res;
+            }
+            new_kcfg.sigma_warn = v;
           } else if (name == "control_frame") {
             const std::string v = p.as_string();
             if (v != "base" && v != "tool") {
@@ -344,12 +466,20 @@ public:
             new_req_deadman = p.as_bool();
           } else if (name == "watchdog_timeout_ms") {
             const double v = p.as_double();
-            if (v < 20.0 || v > 2000.0) {
+            if (!std::isfinite(v) || v < 20.0 || v > 2000.0) {
               res.successful = false;
-              res.reason = "watchdog_timeout_ms must be in [20.0, 2000.0]";
+              res.reason = "watchdog_timeout_ms must be finite and in [20.0, 2000.0]";
               return res;
             }
             new_watchdog_ms = v;
+          } else if (name == "joint_state_timeout_ms") {
+            const double v = p.as_double();
+            if (!std::isfinite(v) || v < 50.0 || v > 5000.0) {
+              res.successful = false;
+              res.reason = "joint_state_timeout_ms must be finite and in [50.0, 5000.0]";
+              return res;
+            }
+            new_js_timeout_ms = v;
           } else if (name == "axis_signs") {
             const auto arr = p.as_double_array();
             if (arr.size() != 6) {
@@ -358,7 +488,7 @@ public:
               return res;
             }
             for (std::size_t i = 0; i < 6; ++i) {
-              if (arr[i] != 1.0 && arr[i] != -1.0) {
+              if (!std::isfinite(arr[i]) || (arr[i] != 1.0 && arr[i] != -1.0)) {
                 res.successful = false;
                 res.reason = "each axis_signs entry must be 1.0 or -1.0";
                 return res;
@@ -373,15 +503,36 @@ public:
               return res;
             }
             for (std::size_t i = 0; i < 3; ++i) {
+              if (!std::isfinite(arr[i]) || std::abs(arr[i]) > 1.0) {
+                res.successful = false;
+                res.reason = "each tcp_offset_xyz entry must be finite and in [-1.0, 1.0]";
+                return res;
+              }
               new_kcfg.tcp_offset_xyz[i] = arr[i];
             }
+            tcp_changed = true;
+          } else {
+            res.successful = false;
+            res.reason = "Parameter '" + name + "' is read-only after startup";
+            return res;
           }
+        }
+
+        if (new_kcfg.sigma_warn <= new_kcfg.sigma_stop) {
+          res.successful = false;
+          res.reason = "sigma_warn must be strictly greater than sigma_stop";
+          return res;
         }
 
         shaper_.set_config(new_scfg);
         kinematics_.set_config(new_kcfg);
+        if (tcp_changed) {
+          has_p_ref_ = false;
+          has_q_cmd_ = false;
+        }
         require_deadman_ = new_req_deadman;
         watchdog_timeout_ms_ = new_watchdog_ms;
+        joint_state_timeout_ms_ = new_js_timeout_ms;
         return res;
       });
 
@@ -393,16 +544,25 @@ public:
 
     RCLCPP_INFO(
       this->get_logger(),
-      "spacemouse_teleop_node ready (backend=%s, frame=%s, rate=%.1fHz, watchdog=%.0fms, urdf=%s)",
+      "spacemouse_teleop_node ready (backend=%s, frame=%s, rate=%.1fHz, watchdog=%.0fms, waypoints=%s, urdf=%s)",
       backend_mode_.c_str(),
       kcfg.control_frame.c_str(),
       control_rate_hz_,
       watchdog_timeout_ms_,
+      waypoints_file_.c_str(),
       urdf_path.c_str());
   }
 
   ~SpaceMouseTeleopNode() override
   {
+    {
+      std::lock_guard<std::mutex> lock(save_mutex_);
+      save_thread_stop_ = true;
+    }
+    save_cv_.notify_all();
+    if (save_thread_.joinable()) {
+      save_thread_.join();
+    }
     if (trace_ofs_.is_open()) {
       trace_ofs_.flush();
       trace_ofs_.close();
@@ -415,84 +575,133 @@ private:
     const int64_t now_ns = mono_now_ns();
     const double dt = 1.0 / control_rate_hz_;
 
-    bool has_js = false;
-    bool has_pose = false;
     bool deadman_active = false;
     bool watchdog_ok = false;
-    Eigen::Matrix<double, 6, 1> raw_twist = Eigen::Matrix<double, 6, 1>::Zero();
-    Eigen::Matrix<double, 6, 1> q_actual = Eigen::Matrix<double, 6, 1>::Zero();
-    Eigen::Vector3d p_actual = Eigen::Vector3d::Zero();
-    Eigen::Quaterniond quat_actual = Eigen::Quaterniond::Identity();
+    bool js_fresh = false;
+    bool should_pub_movej = false;
+    bool should_pub_movep = false;
+    bool log_watchdog_warn = false;
+    bool log_js_stale_warn = false;
+    bool should_write_trace = false;
+    double min_z_for_log = 0.0;
+    StepDiagnostics diag;
 
     {
       std::lock_guard<std::mutex> lock(data_mutex_);
-      has_js = has_joint_state_;
-      has_pose = has_arm_pose_;
-      q_actual = q_actual_;
-      p_actual = p_actual_;
-      quat_actual = quat_actual_;
-      raw_twist = raw_twist_;
+      ++tick_count_;
+      min_z_for_log = kinematics_.config().min_z_m;
+
+      const bool joy_fresh =
+        has_joy_ &&
+        (static_cast<double>(now_ns - last_joy_mono_ns_) * 1e-6) <= watchdog_timeout_ms_;
 
       if (!require_deadman_) {
         deadman_active = true;
       } else if (
-        has_joy_ && deadman_btn_idx_ >= 0 &&
+        joy_fresh && deadman_btn_idx_ >= 0 &&
         static_cast<std::size_t>(deadman_btn_idx_) < last_joy_.buttons.size())
       {
         deadman_active = (last_joy_.buttons[static_cast<std::size_t>(deadman_btn_idx_)] != 0);
       }
 
-      watchdog_ok =
+      const bool twist_fresh =
         has_twist_ &&
         (static_cast<double>(now_ns - last_twist_mono_ns_) * 1e-6) <= watchdog_timeout_ms_;
-    }
+      watchdog_ok = twist_fresh && (!require_deadman_ || joy_fresh);
 
-    ++tick_count_;
+      js_fresh =
+        has_joint_state_ &&
+        (static_cast<double>(now_ns - last_joint_state_mono_ns_) * 1e-6) <= joint_state_timeout_ms_;
 
-    if (!deadman_active || !watchdog_ok) {
-      if (was_moving_) {
-        if (deadman_active && !watchdog_ok) {
-          RCLCPP_WARN(this->get_logger(), "SpaceMouse watchdog expired (>%.0f ms); stopping arm", watchdog_timeout_ms_);
+      if (!deadman_active || !watchdog_ok) {
+        if (was_moving_) {
+          if (deadman_active && !watchdog_ok) {
+            log_watchdog_warn = true;
+          }
+          // Do NOT publish /rm_driver/move_stop_cmd (causes RM_STOP_E=9 latch on RM65 Gen-3).
+          // Reset shaper and stop streaming CANFD cleanly instead.
+          was_moving_ = false;
         }
-        pub_stop_->publish(std_msgs::msg::Empty());
-        was_moving_ = false;
+        shaper_.reset();
+        kinematics_.reset_locks();
+        has_q_cmd_ = false;
+        has_p_ref_ = false;
+        if (trace_ofs_.is_open() && has_joint_state_) {
+          Eigen::Vector3d p_fk;
+          Eigen::Matrix3d r_fk;
+          kinematics_.compute_fk(q_actual_, p_fk, r_fk);
+          Eigen::Quaterniond q_fk(r_fk);
+          q_fk.normalize();
+          diag.p_next = has_arm_pose_ ? p_actual_ : p_fk;
+          diag.quat_next = has_arm_pose_ ? quat_actual_ : q_fk;
+          should_write_trace = true;
+        }
+      } else {
+        const Eigen::Matrix<double, 6, 1> twist_cmd = shaper_.shape(raw_twist_);
+
+        if (backend_mode_ == "movep_canfd") {
+          Eigen::Vector3d p_use = p_actual_;
+          Eigen::Quaterniond q_use = quat_actual_;
+          bool have_pose = has_arm_pose_;
+          if (!have_pose && js_fresh) {
+            Eigen::Matrix3d r_fk;
+            kinematics_.compute_fk(q_actual_, p_use, r_fk);
+            q_use = Eigen::Quaterniond(r_fk).normalized();
+            have_pose = true;
+          }
+          if (have_pose) {
+            diag = kinematics_.compute_movep_step(
+              p_use, q_use, p_ref_, quat_ref_, has_p_ref_, twist_cmd, dt);
+            p_ref_ = diag.p_next;
+            quat_ref_ = diag.quat_next;
+            has_p_ref_ = true;
+            was_moving_ = true;
+            should_pub_movep = true;
+            should_write_trace = true;
+          }
+        } else {
+          if (!js_fresh) {
+            if (has_joint_state_) {
+              log_js_stale_warn = true;
+            }
+            shaper_.reset();
+            kinematics_.reset_locks();
+            has_q_cmd_ = false;
+            was_moving_ = false;
+          } else {
+            Eigen::Matrix<double, 6, 1> q_base = has_q_cmd_ ? q_cmd_ : q_actual_;
+            // Uniformly scale lead vector so Cartesian direction is preserved.
+            const Eigen::Matrix<double, 6, 1> lead = q_base - q_actual_;
+            const double max_abs_lead = lead.cwiseAbs().maxCoeff();
+            if (max_abs_lead > max_joint_lead_rad_ && max_joint_lead_rad_ > 0.0) {
+              q_base = q_actual_ + lead * (max_joint_lead_rad_ / max_abs_lead);
+            }
+
+            diag = kinematics_.compute_movej_step(q_base, twist_cmd, dt);
+            q_cmd_ = diag.q_next;
+            has_q_cmd_ = true;
+            was_moving_ = true;
+            should_pub_movej = true;
+            should_write_trace = true;
+          }
+        }
       }
-      shaper_.reset();
-      kinematics_.reset_locks();
-      has_q_cmd_ = false;
-      has_p_ref_ = false;
-      if (trace_ofs_.is_open() && has_js) {
-        Eigen::Vector3d p_fk;
-        Eigen::Matrix3d r_fk;
-        kinematics_.compute_fk(q_actual, p_fk, r_fk);
-        Eigen::Quaterniond q_fk(r_fk);
-        q_fk.normalize();
-        StepDiagnostics idle_diag;
-        idle_diag.p_next = has_pose ? p_actual : p_fk;
-        idle_diag.quat_next = has_pose ? quat_actual : q_fk;
-        write_trace_row(now_ns, deadman_active, watchdog_ok, idle_diag);
-      }
-      return;
     }
 
-    const Eigen::Matrix<double, 6, 1> twist_cmd = shaper_.shape(raw_twist);
+    if (log_watchdog_warn) {
+      RCLCPP_WARN(
+        this->get_logger(),
+        "SpaceMouse watchdog expired (>%.0f ms); halting CANFD stream (no move_stop_cmd)",
+        watchdog_timeout_ms_);
+    }
+    if (log_js_stale_warn) {
+      RCLCPP_WARN_THROTTLE(
+        this->get_logger(), *this->get_clock(), 1000,
+        "/joint_states stale (>%.0f ms); pausing CANFD stream",
+        joint_state_timeout_ms_);
+    }
 
-    if (backend_mode_ == "movep_canfd") {
-      if (!has_pose && has_js) {
-        Eigen::Matrix3d r_fk;
-        kinematics_.compute_fk(q_actual, p_actual, r_fk);
-        quat_actual = Eigen::Quaterniond(r_fk).normalized();
-        has_pose = true;
-      }
-      if (!has_pose) {
-        return;
-      }
-      StepDiagnostics diag = kinematics_.compute_movep_step(
-        p_actual, quat_actual, p_ref_, quat_ref_, has_p_ref_, twist_cmd, dt);
-      p_ref_ = diag.p_next;
-      quat_ref_ = diag.quat_next;
-      has_p_ref_ = true;
-
+    if (should_pub_movep) {
       rm_ros_interfaces::msg::Cartepos cmd;
       cmd.pose.position.x = diag.p_next.x();
       cmd.pose.position.y = diag.p_next.y();
@@ -503,58 +712,40 @@ private:
       cmd.pose.orientation.w = diag.quat_next.w();
       cmd.follow = canfd_follow_;
       pub_movep_->publish(cmd);
-      was_moving_ = true;
-      write_trace_row(now_ns, deadman_active, watchdog_ok, diag);
-      return;
-    }
+    } else if (should_pub_movej) {
+      rm_ros_interfaces::msg::Jointpos cmd;
+      cmd.joint.resize(6);
+      for (int i = 0; i < 6; ++i) {
+        cmd.joint[static_cast<std::size_t>(i)] = static_cast<float>(diag.q_next(i));
+      }
+      cmd.follow = canfd_follow_;
+      cmd.expand = 0.0f;
+      cmd.dof = 6;
+      pub_movej_->publish(cmd);
 
-    // Default: movej_canfd with KDL Jacobian + uniform joint scaling
-    if (!has_js) {
-      return;
-    }
-
-    Eigen::Matrix<double, 6, 1> q_base = has_q_cmd_ ? q_cmd_ : q_actual;
-    for (int i = 0; i < 6; ++i) {
-      const double diff = q_base(i) - q_actual(i);
-      if (std::abs(diff) > max_joint_lead_rad_) {
-        q_base(i) = q_actual(i) + std::copysign(max_joint_lead_rad_, diff);
+      if (diag.joint_limit_hit) {
+        RCLCPP_WARN_THROTTLE(
+          this->get_logger(), *this->get_clock(), 1000,
+          "Joint %d limit reached; scaling motion to %.3f",
+          diag.limiting_joint + 1, diag.scale_pos);
+      }
+      if (diag.z_limit_hit) {
+        RCLCPP_WARN_THROTTLE(
+          this->get_logger(), *this->get_clock(), 1000,
+          "Z-axis table soft limit reached (min_z=%.3f m)",
+          min_z_for_log);
+      }
+      if (diag.singularity_hit) {
+        RCLCPP_WARN_THROTTLE(
+          this->get_logger(), *this->get_clock(), 1000,
+          "Singularity guard active (sigma_min=%.4f, scale=%.2f)",
+          diag.sigma_min, diag.scale_sing);
       }
     }
 
-    StepDiagnostics diag = kinematics_.compute_movej_step(q_base, twist_cmd, dt);
-    q_cmd_ = diag.q_next;
-    has_q_cmd_ = true;
-
-    rm_ros_interfaces::msg::Jointpos cmd;
-    cmd.joint.resize(6);
-    for (int i = 0; i < 6; ++i) {
-      cmd.joint[static_cast<std::size_t>(i)] = static_cast<float>(diag.q_next(i));
+    if (should_write_trace) {
+      write_trace_row(now_ns, deadman_active, watchdog_ok, diag);
     }
-    cmd.follow = canfd_follow_;
-    cmd.expand = 0.0f;
-    cmd.dof = 6;
-    pub_movej_->publish(cmd);
-    was_moving_ = true;
-
-    if (diag.joint_limit_hit) {
-      RCLCPP_WARN_THROTTLE(
-        this->get_logger(), *this->get_clock(), 1000,
-        "Joint %d limit reached; scaling motion to %.3f",
-        diag.limiting_joint + 1, diag.scale_pos);
-    }
-    if (diag.z_limit_hit) {
-      RCLCPP_WARN_THROTTLE(
-        this->get_logger(), *this->get_clock(), 1000,
-        "Z-axis table soft limit reached (min_z=%.3f m)",
-        kinematics_.config().min_z_m);
-    }
-    if (diag.singularity_hit) {
-      RCLCPP_WARN_THROTTLE(
-        this->get_logger(), *this->get_clock(), 1000,
-        "Singularity guard halt (sigma_min=%.4f)", diag.sigma_min);
-    }
-
-    write_trace_row(now_ns, deadman_active, watchdog_ok, diag);
   }
 
   void write_trace_row(
@@ -589,79 +780,117 @@ private:
     }
   }
 
-  void save_current_waypoint()
+  void enqueue_current_waypoint_save()
   {
-    bool has_js = false;
-    bool has_pose = false;
-    Eigen::Matrix<double, 6, 1> q = Eigen::Matrix<double, 6, 1>::Zero();
-    Eigen::Vector3d p = Eigen::Vector3d::Zero();
-    Eigen::Quaterniond quat = Eigen::Quaterniond::Identity();
-
+    WaypointSaveJob job;
     {
       std::lock_guard<std::mutex> lock(data_mutex_);
-      has_js = has_joint_state_;
-      has_pose = has_arm_pose_;
-      q = q_actual_;
-      p = p_actual_;
-      quat = quat_actual_;
-    }
-
-    if (!has_js && !has_pose) {
-      RCLCPP_WARN(this->get_logger(), "Cannot save waypoint: no /joint_states or pose received yet");
-      return;
-    }
-    if (!has_pose && has_js) {
-      Eigen::Matrix3d R;
-      kinematics_.compute_fk(q, p, R);
-      quat = Eigen::Quaterniond(R).normalized();
-    }
-
-    YAML::Node root;
-    if (fs::exists(waypoints_file_)) {
-      try {
-        root = YAML::LoadFile(waypoints_file_);
-      } catch (const std::exception &) {
-        root = YAML::Node();
+      if (!has_joint_state_ && !has_arm_pose_) {
+        RCLCPP_WARN(
+          this->get_logger(), "Cannot save waypoint: no /joint_states or pose received yet");
+        return;
       }
+      job.q = q_actual_;
+      job.p = p_actual_;
+      job.quat = quat_actual_;
+      if (!has_arm_pose_ && has_joint_state_) {
+        Eigen::Matrix3d R;
+        kinematics_.compute_fk(job.q, job.p, R);
+        job.quat = Eigen::Quaterniond(R).normalized();
+      }
+      job.timestamp_iso = format_iso_now();
     }
-    if (!root["waypoints"] || !root["waypoints"].IsSequence()) {
-      root["waypoints"] = YAML::Node(YAML::NodeType::Sequence);
-    }
-
-    const std::size_t idx = root["waypoints"].size() + 1;
-    std::ostringstream name_oss;
-    name_oss << "wp_" << std::setw(3) << std::setfill('0') << idx;
-
-    YAML::Node wp;
-    wp["name"] = name_oss.str();
-    wp["timestamp_iso"] = format_iso_now();
-    std::vector<double> q_vec(6);
-    for (int i = 0; i < 6; ++i) {
-      q_vec[static_cast<std::size_t>(i)] = q(i);
-    }
-    wp["joint_positions_rad"] = q_vec;
-    YAML::Node pose_node;
-    pose_node["position"] = std::vector<double>{p.x(), p.y(), p.z()};
-    pose_node["orientation_xyzw"] = std::vector<double>{quat.x(), quat.y(), quat.z(), quat.w()};
-    wp["end_effector_pose"] = pose_node;
-    root["waypoints"].push_back(wp);
-
-    std::error_code ec;
-    fs::create_directories(fs::path(waypoints_file_).parent_path(), ec);
-    const std::string tmp_path = waypoints_file_ + ".tmp";
     {
-      std::ofstream ofs(tmp_path, std::ios::out | std::ios::trunc);
-      ofs << root << '\n';
-      ofs.flush();
+      std::lock_guard<std::mutex> lock(save_mutex_);
+      save_queue_.push_back(std::move(job));
     }
-    fs::rename(tmp_path, waypoints_file_, ec);
-    RCLCPP_INFO(this->get_logger(), "Saved waypoint '%s' to %s", name_oss.str().c_str(), waypoints_file_.c_str());
+    save_cv_.notify_one();
+  }
+
+  void waypoint_writer_loop()
+  {
+    while (true) {
+      WaypointSaveJob job;
+      {
+        std::unique_lock<std::mutex> lock(save_mutex_);
+        save_cv_.wait(lock, [this]() { return save_thread_stop_ || !save_queue_.empty(); });
+        if (save_queue_.empty()) {
+          if (save_thread_stop_) {
+            return;
+          }
+          continue;
+        }
+        job = std::move(save_queue_.front());
+        save_queue_.pop_front();
+      }
+      write_waypoint_yaml(job);
+    }
+  }
+
+  void write_waypoint_yaml(const WaypointSaveJob & job)
+  {
+    try {
+      YAML::Node root;
+      if (fs::exists(waypoints_file_)) {
+        try {
+          root = YAML::LoadFile(waypoints_file_);
+        } catch (const std::exception &) {
+          root = YAML::Node();
+        }
+      }
+      if (!root["waypoints"] || !root["waypoints"].IsSequence()) {
+        root["waypoints"] = YAML::Node(YAML::NodeType::Sequence);
+      }
+
+      const std::size_t idx = root["waypoints"].size() + 1;
+      std::ostringstream name_oss;
+      name_oss << "wp_" << std::setw(3) << std::setfill('0') << idx;
+
+      YAML::Node wp;
+      wp["name"] = name_oss.str();
+      wp["timestamp_iso"] = job.timestamp_iso;
+      std::vector<double> q_vec(6);
+      for (int i = 0; i < 6; ++i) {
+        q_vec[static_cast<std::size_t>(i)] = job.q(i);
+      }
+      wp["joint_positions_rad"] = q_vec;
+      YAML::Node pose_node;
+      pose_node["position"] = std::vector<double>{job.p.x(), job.p.y(), job.p.z()};
+      pose_node["orientation_xyzw"] =
+        std::vector<double>{job.quat.x(), job.quat.y(), job.quat.z(), job.quat.w()};
+      wp["end_effector_pose"] = pose_node;
+      root["waypoints"].push_back(wp);
+
+      std::error_code ec;
+      fs::create_directories(fs::path(waypoints_file_).parent_path(), ec);
+      const std::string tmp_path = waypoints_file_ + ".tmp";
+      {
+        std::ofstream ofs(tmp_path, std::ios::out | std::ios::trunc);
+        ofs << root << '\n';
+        ofs.flush();
+      }
+      fs::rename(tmp_path, waypoints_file_, ec);
+      if (ec) {
+        RCLCPP_ERROR(
+          this->get_logger(), "Failed to rename waypoint file '%s': %s",
+          waypoints_file_.c_str(), ec.message().c_str());
+        return;
+      }
+      RCLCPP_INFO(
+        this->get_logger(), "Saved waypoint '%s' to %s",
+        name_oss.str().c_str(), waypoints_file_.c_str());
+    } catch (const std::exception & exc) {
+      RCLCPP_ERROR(
+        this->get_logger(), "Failed to save waypoint to '%s': %s",
+        waypoints_file_.c_str(), exc.what());
+    }
   }
 
   std::string backend_mode_;
   double control_rate_hz_{50.0};
   bool canfd_follow_{false};
   double watchdog_timeout_ms_{150.0};
+  double joint_state_timeout_ms_{500.0};
   bool require_deadman_{true};
   int deadman_btn_idx_{0};
   int waypoint_btn_idx_{1};
@@ -678,9 +907,11 @@ private:
   int64_t last_twist_mono_ns_{0};
   sensor_msgs::msg::Joy last_joy_;
   bool has_joy_{false};
+  int64_t last_joy_mono_ns_{0};
   bool prev_waypoint_btn_{false};
   Eigen::Matrix<double, 6, 1> q_actual_{Eigen::Matrix<double, 6, 1>::Zero()};
   bool has_joint_state_{false};
+  int64_t last_joint_state_mono_ns_{0};
   Eigen::Vector3d p_actual_{Eigen::Vector3d::Zero()};
   Eigen::Quaterniond quat_actual_{Eigen::Quaterniond::Identity()};
   bool has_arm_pose_{false};
@@ -693,6 +924,12 @@ private:
   Eigen::Quaterniond quat_ref_{Eigen::Quaterniond::Identity()};
   uint64_t tick_count_{0};
   std::ofstream trace_ofs_;
+
+  std::mutex save_mutex_;
+  std::condition_variable save_cv_;
+  std::deque<WaypointSaveJob> save_queue_;
+  bool save_thread_stop_{false};
+  std::thread save_thread_;
 
   rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr sub_twist_;
   rclcpp::Subscription<sensor_msgs::msg::Joy>::SharedPtr sub_joy_;

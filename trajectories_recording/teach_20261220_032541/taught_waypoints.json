@@ -1,0 +1,521 @@
+{
+  "schema_version": 2,
+  "session_name": "teach_20261220_032541",
+  "saved_at": "2026-12-20 03:46:54",
+  "plan_stale": false,
+  "blockly_state": {
+    "blocks": {
+      "languageVersion": 0,
+      "blocks": [
+        {
+          "type": "rm_task_root",
+          "id": ",SJtY0sbb27SqR+:Olyh",
+          "x": 900,
+          "y": -12,
+          "deletable": false,
+          "fields": {
+            "TASK_NAME": "teach_20261220_032541"
+          },
+          "inputs": {
+            "STEPS": {
+              "block": {
+                "type": "rm_move_pose",
+                "id": "cp_mxuts6hh_9_57b0v",
+                "data": "{\"joints_rad\":[-0.29288080692291263,0.16671729826927184,1.2056380096435546,0.021777600449323656,1.7993043914794922,-1.8994150329589845],\"joints_deg\":[-16.780834137068837,9.55219756265298,69.07796957312853,1.2477645936684507,103.09254769112974,-108.82846493225198],\"tcp_mm\":[-234.13,67.03,373.46],\"quat\":[0.6925782948770908,0.7211075040623988,-0.002591691105765688,0.01823612314203153],\"tool_snapshot\":{\"active_tool_id\":\"empty_quicklink\",\"suction_vacuum_kpa\":null,\"suction_attached\":false,\"gripper_position\":null,\"gripper_grasped\":false},\"tool\":\"empty_quicklink\",\"has_pose\":true}",
+                "fields": {
+                  "NAME": "CP3",
+                  "MOTION": "joint_scurve",
+                  "STOP_AT": true,
+                  "POSE_SUMMARY": "(-234, 67, 373 mm)"
+                },
+                "next": {
+                  "block": {
+                    "type": "rm_dwell",
+                    "id": "dIPT8]O#C2`@]!kS{B`k",
+                    "fields": {
+                      "SECONDS": 1
+                    },
+                    "next": {
+                      "block": {
+                        "type": "rm_move_pose",
+                        "id": ".eD3Yhu.2ZOwHE73YVj{",
+                        "data": "{\"joints_rad\":[-0.7615005489349366,0.5322599141120911,0.680689589881897,-0.017205700024962425,1.9448024467468261,-2.3786270309448243],\"joints_deg\":[-43.63076755086728,30.496246682618505,39.000640658723604,-0.9858139949984821,111.42897218530918,-136.2852899088723],\"tcp_mm\":[-232.74,225.43,373.68],\"quat\":[0.6927153081726083,0.7211210756399709,0.008040960609511075,0.008077069001567828],\"tool_snapshot\":{\"active_tool_id\":\"empty_quicklink\",\"suction_vacuum_kpa\":null,\"suction_attached\":false,\"gripper_position\":null,\"gripper_grasped\":false},\"tool\":\"empty_quicklink\",\"has_pose\":true}",
+                        "fields": {
+                          "NAME": "CP2",
+                          "MOTION": "joint_scurve",
+                          "STOP_AT": true,
+                          "POSE_SUMMARY": "(-233, 225, 374 mm)"
+                        },
+                        "next": {
+                          "block": {
+                            "type": "rm_move_pose",
+                            "id": "tGznX/fEBDF6lhba~@uy",
+                            "data": "{\"joints_rad\":[-0.7735410249710083,0.5072540542602539,0.8613320106506348,-0.005392049746215343,1.7985366138458252,-2.3791329360961915],\"joints_deg\":[-44.3206360110626,29.063516450012607,49.35068896979865,-0.3089416933827258,103.04855727311609,-136.31427613887956],\"tcp_mm\":[-232.62,228.35,345.49],\"quat\":[0.6950514776963614,0.7188417533278432,0.002565040874288153,0.012782706676203263],\"tool_snapshot\":{\"active_tool_id\":\"suction_evs01\",\"suction_vacuum_kpa\":2,\"suction_attached\":false,\"gripper_position\":null,\"gripper_grasped\":false},\"tool\":\"suction_evs01\",\"has_pose\":true}",
+                            "fields": {
+                              "NAME": "CP1",
+                              "MOTION": "joint_scurve",
+                              "STOP_AT": true,
+                              "POSE_SUMMARY": "(-233, 228, 345 mm)"
+                            },
+                            "next": {
+                              "block": {
+                                "type": "rm_tool_change",
+                                "id": "h3$[L-o0rg$dq^+nMDkw",
+                                "fields": {
+                                  "TOOL_ID": "suction_evs01"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "rm_move_pose",
+          "id": "Te$onaX-n*h)1_XP$YKb",
+          "x": 492,
+          "y": -156,
+          "fields": {
+            "NAME": "CP1",
+            "MOTION": "joint_scurve",
+            "STOP_AT": true,
+            "POSE_SUMMARY": "(未采点)"
+          }
+        },
+        {
+          "type": "rm_move_pose",
+          "id": "cp_mxutp8ht_7_78jvk",
+          "x": 1092,
+          "y": -252,
+          "data": "{\"joints_rad\":[-0.7735410249710083,0.5072540542602539,0.8613320106506348,-0.005392049746215343,1.7985366138458252,-2.3791329360961915],\"joints_deg\":[-44.3206360110626,29.063516450012607,49.35068896979865,-0.3089416933827258,103.04855727311609,-136.31427613887956],\"tcp_mm\":[-232.62,228.35,345.49],\"quat\":[0.6950514776963614,0.7188417533278432,0.002565040874288153,0.012782706676203263],\"tool_snapshot\":{\"active_tool_id\":\"suction_evs01\",\"suction_vacuum_kpa\":2,\"suction_attached\":false,\"gripper_position\":null,\"gripper_grasped\":false},\"tool\":\"suction_evs01\",\"has_pose\":true}",
+          "fields": {
+            "NAME": "CP1",
+            "MOTION": "joint_scurve",
+            "STOP_AT": true,
+            "POSE_SUMMARY": "(-233, 228, 345 mm)"
+          },
+          "next": {
+            "block": {
+              "type": "rm_tool_change",
+              "id": "oxB?]yWE6o=^jUM+*-Dd",
+              "fields": {
+                "TOOL_ID": "empty_quicklink"
+              },
+              "next": {
+                "block": {
+                  "type": "rm_dwell",
+                  "id": "~u{`KLRX0J!v*zz$f4//",
+                  "fields": {
+                    "SECONDS": 1
+                  },
+                  "next": {
+                    "block": {
+                      "type": "rm_move_pose",
+                      "id": "cp_mxuts0hq_8_rv4fp",
+                      "data": "{\"joints_rad\":[-0.7615005489349366,0.5322599141120911,0.680689589881897,-0.017205700024962425,1.9448024467468261,-2.3786270309448243],\"joints_deg\":[-43.63076755086728,30.496246682618505,39.000640658723604,-0.9858139949984821,111.42897218530918,-136.2852899088723],\"tcp_mm\":[-232.74,225.43,373.68],\"quat\":[0.6927153081726083,0.7211210756399709,0.008040960609511075,0.008077069001567828],\"tool_snapshot\":{\"active_tool_id\":\"empty_quicklink\",\"suction_vacuum_kpa\":null,\"suction_attached\":false,\"gripper_position\":null,\"gripper_grasped\":false},\"tool\":\"empty_quicklink\",\"has_pose\":true}",
+                      "fields": {
+                        "NAME": "CP2",
+                        "MOTION": "joint_scurve",
+                        "STOP_AT": true,
+                        "POSE_SUMMARY": "(-233, 225, 374 mm)"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "id": "cp_mxuts6hh_9_57b0v",
+      "name": "CP3",
+      "kind": "move",
+      "role": "checkpoint",
+      "has_pose": true,
+      "motion_type": "joint_scurve",
+      "stop_at_point": true,
+      "tool": "empty_quicklink",
+      "tool_action": "none",
+      "tool_params": {},
+      "hold_monitor": "none",
+      "on_fail": "return_start_abort",
+      "dwell_s": 0.0,
+      "task": "none",
+      "joints_rad": [
+        -0.29288081,
+        0.1667173,
+        1.20563801,
+        0.0217776,
+        1.79930439,
+        -1.89941503
+      ],
+      "joints_deg": [
+        -16.781,
+        9.552,
+        69.078,
+        1.248,
+        103.093,
+        -108.828
+      ],
+      "tcp_mm": [
+        -234.13,
+        67.03,
+        373.46
+      ],
+      "quat": [
+        0.692578,
+        0.721108,
+        -0.002592,
+        0.018236
+      ],
+      "tool_snapshot": {
+        "active_tool_id": "empty_quicklink",
+        "suction_vacuum_kpa": null,
+        "suction_attached": false,
+        "gripper_position": null,
+        "gripper_grasped": false
+      },
+      "approach_offset_mm": 0.0,
+      "skill": "transit"
+    },
+    {
+      "id": "st_d4ee1084",
+      "name": "停顿 1.0s",
+      "kind": "dwell",
+      "role": "checkpoint",
+      "has_pose": false,
+      "motion_type": "joint_scurve",
+      "stop_at_point": true,
+      "tool": "any",
+      "tool_action": "wait",
+      "tool_params": {
+        "wait_s": 1.0
+      },
+      "hold_monitor": "none",
+      "on_fail": "return_start_abort",
+      "dwell_s": 1.0,
+      "task": "wait",
+      "approach_offset_mm": 0.0,
+      "skill": "wait"
+    },
+    {
+      "id": "st_22c47809",
+      "name": "CP2",
+      "kind": "move",
+      "role": "checkpoint",
+      "has_pose": true,
+      "motion_type": "joint_scurve",
+      "stop_at_point": true,
+      "tool": "empty_quicklink",
+      "tool_action": "none",
+      "tool_params": {},
+      "hold_monitor": "none",
+      "on_fail": "return_start_abort",
+      "dwell_s": 0.0,
+      "task": "none",
+      "joints_rad": [
+        -0.76150055,
+        0.53225991,
+        0.68068959,
+        -0.0172057,
+        1.94480245,
+        -2.37862703
+      ],
+      "joints_deg": [
+        -43.631,
+        30.496,
+        39.001,
+        -0.986,
+        111.429,
+        -136.285
+      ],
+      "tcp_mm": [
+        -232.74,
+        225.43,
+        373.68
+      ],
+      "quat": [
+        0.692715,
+        0.721121,
+        0.008041,
+        0.008077
+      ],
+      "tool_snapshot": {
+        "active_tool_id": "empty_quicklink",
+        "suction_vacuum_kpa": null,
+        "suction_attached": false,
+        "gripper_position": null,
+        "gripper_grasped": false
+      },
+      "approach_offset_mm": 0.0,
+      "skill": "transit"
+    },
+    {
+      "id": "st_5dcf4b8c",
+      "name": "CP1",
+      "kind": "move",
+      "role": "checkpoint",
+      "has_pose": true,
+      "motion_type": "joint_scurve",
+      "stop_at_point": true,
+      "tool": "suction_evs01",
+      "tool_action": "none",
+      "tool_params": {},
+      "hold_monitor": "none",
+      "on_fail": "return_start_abort",
+      "dwell_s": 0.0,
+      "task": "none",
+      "joints_rad": [
+        -0.77354102,
+        0.50725405,
+        0.86133201,
+        -0.00539205,
+        1.79853661,
+        -2.37913294
+      ],
+      "joints_deg": [
+        -44.321,
+        29.064,
+        49.351,
+        -0.309,
+        103.049,
+        -136.314
+      ],
+      "tcp_mm": [
+        -232.62,
+        228.35,
+        345.49
+      ],
+      "quat": [
+        0.695051,
+        0.718842,
+        0.002565,
+        0.012783
+      ],
+      "tool_snapshot": {
+        "active_tool_id": "suction_evs01",
+        "suction_vacuum_kpa": 2,
+        "suction_attached": false,
+        "gripper_position": null,
+        "gripper_grasped": false
+      },
+      "approach_offset_mm": 0.0,
+      "skill": "transit"
+    },
+    {
+      "id": "st_5aa55608",
+      "name": "切换工具·吸盘",
+      "kind": "tool_change",
+      "role": "checkpoint",
+      "has_pose": false,
+      "motion_type": "joint_scurve",
+      "stop_at_point": true,
+      "tool": "suction_evs01",
+      "tool_action": "mount_auto",
+      "tool_params": {
+        "tool_profile": "suction_evs01"
+      },
+      "hold_monitor": "none",
+      "on_fail": "return_start_abort",
+      "dwell_s": 0.0,
+      "task": "change_tool",
+      "approach_offset_mm": 0.0,
+      "skill": "tool_change"
+    }
+  ],
+  "checkpoints": [
+    {
+      "id": "cp_mxuts6hh_9_57b0v",
+      "name": "CP3",
+      "kind": "move",
+      "role": "checkpoint",
+      "has_pose": true,
+      "motion_type": "joint_scurve",
+      "stop_at_point": true,
+      "tool": "empty_quicklink",
+      "tool_action": "none",
+      "tool_params": {},
+      "hold_monitor": "none",
+      "on_fail": "return_start_abort",
+      "dwell_s": 0.0,
+      "task": "none",
+      "joints_rad": [
+        -0.29288081,
+        0.1667173,
+        1.20563801,
+        0.0217776,
+        1.79930439,
+        -1.89941503
+      ],
+      "joints_deg": [
+        -16.781,
+        9.552,
+        69.078,
+        1.248,
+        103.093,
+        -108.828
+      ],
+      "tcp_mm": [
+        -234.13,
+        67.03,
+        373.46
+      ],
+      "quat": [
+        0.692578,
+        0.721108,
+        -0.002592,
+        0.018236
+      ],
+      "tool_snapshot": {
+        "active_tool_id": "empty_quicklink",
+        "suction_vacuum_kpa": null,
+        "suction_attached": false,
+        "gripper_position": null,
+        "gripper_grasped": false
+      },
+      "approach_offset_mm": 0.0,
+      "skill": "transit"
+    },
+    {
+      "id": "st_22c47809",
+      "name": "CP2",
+      "kind": "move",
+      "role": "checkpoint",
+      "has_pose": true,
+      "motion_type": "joint_scurve",
+      "stop_at_point": true,
+      "tool": "empty_quicklink",
+      "tool_action": "none",
+      "tool_params": {},
+      "hold_monitor": "none",
+      "on_fail": "return_start_abort",
+      "dwell_s": 0.0,
+      "task": "none",
+      "joints_rad": [
+        -0.76150055,
+        0.53225991,
+        0.68068959,
+        -0.0172057,
+        1.94480245,
+        -2.37862703
+      ],
+      "joints_deg": [
+        -43.631,
+        30.496,
+        39.001,
+        -0.986,
+        111.429,
+        -136.285
+      ],
+      "tcp_mm": [
+        -232.74,
+        225.43,
+        373.68
+      ],
+      "quat": [
+        0.692715,
+        0.721121,
+        0.008041,
+        0.008077
+      ],
+      "tool_snapshot": {
+        "active_tool_id": "empty_quicklink",
+        "suction_vacuum_kpa": null,
+        "suction_attached": false,
+        "gripper_position": null,
+        "gripper_grasped": false
+      },
+      "approach_offset_mm": 0.0,
+      "skill": "transit"
+    },
+    {
+      "id": "st_5dcf4b8c",
+      "name": "CP1",
+      "kind": "move",
+      "role": "checkpoint",
+      "has_pose": true,
+      "motion_type": "joint_scurve",
+      "stop_at_point": true,
+      "tool": "suction_evs01",
+      "tool_action": "none",
+      "tool_params": {},
+      "hold_monitor": "none",
+      "on_fail": "return_start_abort",
+      "dwell_s": 0.0,
+      "task": "none",
+      "joints_rad": [
+        -0.77354102,
+        0.50725405,
+        0.86133201,
+        -0.00539205,
+        1.79853661,
+        -2.37913294
+      ],
+      "joints_deg": [
+        -44.321,
+        29.064,
+        49.351,
+        -0.309,
+        103.049,
+        -136.314
+      ],
+      "tcp_mm": [
+        -232.62,
+        228.35,
+        345.49
+      ],
+      "quat": [
+        0.695051,
+        0.718842,
+        0.002565,
+        0.012783
+      ],
+      "tool_snapshot": {
+        "active_tool_id": "suction_evs01",
+        "suction_vacuum_kpa": 2,
+        "suction_attached": false,
+        "gripper_position": null,
+        "gripper_grasped": false
+      },
+      "approach_offset_mm": 0.0,
+      "skill": "transit"
+    }
+  ],
+  "endpoint": null,
+  "plan_metrics": {
+    "num_samples": 112,
+    "waypoint_count": 3,
+    "duration_sec": 2.202,
+    "min_z_m": 0.2724,
+    "auto_arch_replans": 0,
+    "linear_time_scales": 0,
+    "max_linear_lateral_err_mm": 0.0,
+    "max_linear_rot_err_deg": 0.0,
+    "final_pos_err_rad": 0.0,
+    "max_abs_vel_deg_s": [
+      36.451,
+      25.006,
+      46.093,
+      1.86,
+      13.604,
+      31.264
+    ]
+  },
+  "planned_at": "2026-12-20 03:46:55",
+  "plan_tool_profile": "empty_quicklink",
+  "plan_tcp_offset_xyz": [
+    0.0,
+    0.0,
+    0.073
+  ]
+}

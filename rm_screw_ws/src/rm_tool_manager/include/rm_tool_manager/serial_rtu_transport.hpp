@@ -60,7 +60,8 @@ private:
     uint16_t expected_write_addr,
     const std::vector<uint8_t> & tx_frame,
     std::vector<uint16_t> * out_data,
-    int timeout_ms);
+    int timeout_ms,
+    int32_t expected_write_value = -1);
 
   void drain_rx();
 

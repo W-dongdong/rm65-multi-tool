@@ -13,6 +13,10 @@ from launch_ros.actions import Node
 _SPNAV_SOCKETS = ("/run/spnav.sock", "/var/run/spnav.sock")
 
 
+def _parse_bool(value: str) -> bool:
+    return value.strip().lower() in ("true", "1", "yes", "on")
+
+
 def _spnav_socket_ready(timeout_s: float = 0.3) -> bool:
     """Return True if a live spacenavd UNIX socket accepts connections."""
     for path in _SPNAV_SOCKETS:
@@ -39,20 +43,10 @@ def _spacenavd_active() -> bool:
 
 
 def _ensure_spacenavd(context):
-    """Start the spacenavd daemon before ROS nodes if it is not running.
-
-    spacenavd must read /dev/input/event* as root. This launch therefore uses
-    the existing systemd unit: `systemctl start spacenavd` when running as
-    root, otherwise non-interactive `sudo -n systemctl start spacenavd`.
-    A normal user needs the one-time NOPASSWD rule documented in the package
-    README (or can start the service manually before launching).
-    """
-    if LaunchConfiguration("enable_spacenavd").perform(context).strip().lower() not in (
-        "true",
-        "1",
-        "yes",
-        "on",
-    ):
+    """Start the spacenavd daemon before ROS nodes if it is not running."""
+    if not _parse_bool(LaunchConfiguration("enable_spacenav").perform(context)):
+        return []
+    if not _parse_bool(LaunchConfiguration("enable_spacenavd").perform(context)):
         return []
 
     if _spacenavd_active():
@@ -99,19 +93,49 @@ def _ensure_spacenavd(context):
     )
 
 
-def generate_launch_description():
+def _launch_teleop_node(context):
+    if not _parse_bool(LaunchConfiguration("enable_teleop").perform(context)):
+        return []
+
     pkg_share = get_package_share_directory("rm_spacemouse_teleop")
     default_cfg = os.path.join(pkg_share, "config", "spacemouse_teleop.yaml")
 
+    overrides = {}
+    for key in ("backend_mode", "control_frame", "waypoints_file"):
+        val = LaunchConfiguration(key).perform(context).strip()
+        if val:
+            overrides[key] = val
+    for key in ("speed_scale", "min_z_m"):
+        val = LaunchConfiguration(key).perform(context).strip()
+        if val:
+            overrides[key] = float(val)
+
+    params = [default_cfg]
+    if overrides:
+        params.append(overrides)
+
+    return [
+        Node(
+            package="rm_spacemouse_teleop",
+            executable="spacemouse_teleop_node",
+            name="spacemouse_teleop_node",
+            output="screen",
+            parameters=params,
+        )
+    ]
+
+
+def generate_launch_description():
     return LaunchDescription(
         [
             DeclareLaunchArgument("enable_spacenavd", default_value="true"),
             DeclareLaunchArgument("enable_spacenav", default_value="true"),
             DeclareLaunchArgument("enable_teleop", default_value="true"),
-            DeclareLaunchArgument("backend_mode", default_value="movej_canfd"),
-            DeclareLaunchArgument("control_frame", default_value="base"),
-            DeclareLaunchArgument("speed_scale", default_value="1.0"),
-            DeclareLaunchArgument("min_z_m", default_value="0.02"),
+            DeclareLaunchArgument("backend_mode", default_value=""),
+            DeclareLaunchArgument("control_frame", default_value=""),
+            DeclareLaunchArgument("speed_scale", default_value=""),
+            DeclareLaunchArgument("min_z_m", default_value=""),
+            DeclareLaunchArgument("waypoints_file", default_value=""),
             OpaqueFunction(function=_ensure_spacenavd),
             Node(
                 package="spacenav",
@@ -121,21 +145,6 @@ def generate_launch_description():
                 parameters=[{"zero_when_static": True, "static_count_threshold": 30}],
                 condition=IfCondition(LaunchConfiguration("enable_spacenav")),
             ),
-            Node(
-                package="rm_spacemouse_teleop",
-                executable="spacemouse_teleop_node",
-                name="spacemouse_teleop_node",
-                output="screen",
-                condition=IfCondition(LaunchConfiguration("enable_teleop")),
-                parameters=[
-                    default_cfg,
-                    {
-                        "backend_mode": LaunchConfiguration("backend_mode"),
-                        "control_frame": LaunchConfiguration("control_frame"),
-                        "speed_scale": LaunchConfiguration("speed_scale"),
-                        "min_z_m": LaunchConfiguration("min_z_m"),
-                    },
-                ],
-            ),
+            OpaqueFunction(function=_launch_teleop_node),
         ]
     )

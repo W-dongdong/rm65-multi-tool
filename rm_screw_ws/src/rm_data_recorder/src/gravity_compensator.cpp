@@ -93,8 +93,8 @@ bool GravityCompensator::set_active_profile(const std::string & profile_name, st
 
   auto it = profiles_.find(profile_name);
   if (it == profiles_.end()) {
-    active_profile_name_ = profile_name;
-    message = "Profile '" + profile_name + "' not found in YAML; gravity_comp_valid=false (NaN).";
+    message = "Profile '" + profile_name + "' not found in YAML; keeping active profile '" +
+      active_profile_name_ + "'.";
     return false;
   }
 

@@ -1,5 +1,6 @@
 #include "rm_tool_manager/serial_rtu_transport.hpp"
 
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <cstring>
@@ -180,7 +181,8 @@ BusResult SerialRtuTransport::transact_frame(
   uint16_t expected_write_addr,
   const std::vector<uint8_t> & tx_frame,
   std::vector<uint16_t> * out_data,
-  int timeout_ms)
+  int timeout_ms,
+  int32_t expected_write_value)
 {
   if (fd_ < 0) {
     return BusResult::failure(BusError::IO_ERROR, "Serial port is not open");
@@ -188,12 +190,31 @@ BusResult SerialRtuTransport::transact_frame(
 
   drain_rx();
 
+  const auto write_deadline =
+    std::chrono::steady_clock::now() + std::chrono::milliseconds(std::max(50, timeout_ms));
   size_t total_written = 0;
   while (total_written < tx_frame.size()) {
     const ssize_t n = ::write(
       fd_, tx_frame.data() + total_written, tx_frame.size() - total_written);
     if (n < 0) {
-      if (errno == EAGAIN || errno == EINTR) {
+      if (errno == EINTR) {
+        continue;
+      }
+      if (errno == EAGAIN || errno == EWOULDBLOCK) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= write_deadline) {
+          return BusResult::failure(BusError::TIMEOUT, "Serial write timed out");
+        }
+        const int rem_ms = static_cast<int>(
+          std::chrono::duration_cast<std::chrono::milliseconds>(write_deadline - now).count());
+        struct pollfd wpfd{};
+        wpfd.fd = fd_;
+        wpfd.events = POLLOUT;
+        const int wpret = ::poll(&wpfd, 1, rem_ms > 0 ? rem_ms : 1);
+        if (wpret < 0 && errno != EINTR) {
+          return BusResult::failure(
+            BusError::IO_ERROR, std::string("Serial write poll failed: ") + std::strerror(errno));
+        }
         continue;
       }
       return BusResult::failure(
@@ -245,7 +266,7 @@ BusResult SerialRtuTransport::transact_frame(
           }
           break;
         }
-      } else if (n < 0 && errno != EAGAIN && errno != EINTR) {
+      } else if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
         return BusResult::failure(
           BusError::IO_ERROR, std::string("Serial read failed: ") + std::strerror(errno));
       }
@@ -261,7 +282,8 @@ BusResult SerialRtuTransport::transact_frame(
     return BusResult::failure(BusError::TIMEOUT, "Incomplete RTU response before timeout");
   }
 
-  return parse_rtu_response(slave_id, fc, expected_qty, expected_write_addr, rx, out_data);
+  return parse_rtu_response(
+    slave_id, fc, expected_qty, expected_write_addr, rx, out_data, expected_write_value);
 }
 
 BusResult SerialRtuTransport::read_coils(
@@ -316,14 +338,16 @@ BusResult SerialRtuTransport::write_single_coil(
   uint8_t slave_id, uint16_t addr, bool on, int timeout_ms)
 {
   const auto tx = build_write_single_coil_frame(slave_id, addr, on);
-  return transact_frame(slave_id, 0x05, 1, addr, tx, nullptr, timeout_ms);
+  return transact_frame(
+    slave_id, 0x05, 1, addr, tx, nullptr, timeout_ms, on ? 0xFF00 : 0x0000);
 }
 
 BusResult SerialRtuTransport::write_single_register(
   uint8_t slave_id, uint16_t addr, uint16_t value, int timeout_ms)
 {
   const auto tx = build_write_single_register_frame(slave_id, addr, value);
-  return transact_frame(slave_id, 0x06, 1, addr, tx, nullptr, timeout_ms);
+  return transact_frame(
+    slave_id, 0x06, 1, addr, tx, nullptr, timeout_ms, static_cast<int32_t>(value));
 }
 
 BusResult SerialRtuTransport::write_multiple_registers(

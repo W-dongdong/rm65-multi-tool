@@ -14,6 +14,11 @@ constexpr double kDegToRad = 3.14159265358979323846 / 180.0;
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 constexpr uint16_t kInvalidU16 = 65535;
 
+inline int64_t resolve_mono_ns(int64_t ros_now_ns, int64_t mono_now_ns)
+{
+  return mono_now_ns >= 0 ? mono_now_ns : ros_now_ns;
+}
+
 void copy_six_force(
   const rm_ros_interfaces::msg::Sixforce & src,
   std::array<double, 6> & dst)
@@ -44,8 +49,8 @@ void StateAggregator::PendingFrame::reset(
 {
   received.fill(false);
   any_received = false;
-  first_arrival_ns = 0;
-  last_arrival_ns = 0;
+  first_arrival_mono_ns = 0;
+  last_arrival_mono_ns = 0;
 
   msg = rm_screw_interfaces::msg::SyncedRobotState();
   msg.header.frame_id = frame_id;
@@ -123,7 +128,7 @@ void StateAggregator::set_config(const AggregatorConfig & config)
     static_cast<int64_t>(std::llround(std::max(0.1, config_.expected_driver_period_ms) * 1e6));
   if (config_.robot_record_rate_hz > 0.0 && has_published_) {
     const int64_t target_period_ns = static_cast<int64_t>(std::llround(1e9 / config_.robot_record_rate_hz));
-    next_target_ns_ = last_publish_ns_ + target_period_ns;
+    next_target_mono_ns_ = last_publish_mono_ns_ + target_period_ns;
   }
 }
 
@@ -133,46 +138,44 @@ void StateAggregator::set_gravity_compensator(const GravityCompensator * compens
 }
 
 std::optional<rm_screw_interfaces::msg::SyncedRobotState> StateAggregator::prepare_slot(
-  TopicSlot slot, int64_t now_ns)
+  TopicSlot slot, int64_t ros_now_ns, int64_t mono_now_ns)
 {
   std::optional<rm_screw_interfaces::msg::SyncedRobotState> flushed;
   const std::size_t idx = static_cast<std::size_t>(slot);
 
-  const bool starts_new_round =
-    (slot == TopicSlot::kJointStates && pending_.any_received) ||
-    pending_.received[idx];
-
-  if (starts_new_round) {
-    flushed = emit_pending(now_ns, /*is_partial=*/true);
+  // Start a new round strictly on duplicate slot arrival (or check_partial_timeout),
+  // so out-of-order DDS callbacks never split a healthy 12-topic round into partial frames.
+  if (pending_.received[idx]) {
+    flushed = emit_pending(ros_now_ns, mono_now_ns, /*is_partial=*/true);
   }
 
   if (!pending_.any_received) {
     pending_.any_received = true;
-    pending_.first_arrival_ns = now_ns;
+    pending_.first_arrival_mono_ns = mono_now_ns;
   }
-  pending_.last_arrival_ns = now_ns;
+  pending_.last_arrival_mono_ns = mono_now_ns;
   pending_.received[idx] = true;
   return flushed;
 }
 
 std::optional<rm_screw_interfaces::msg::SyncedRobotState> StateAggregator::finalize_if_complete(
-  int64_t now_ns)
+  int64_t ros_now_ns, int64_t mono_now_ns)
 {
   if (pending_.all_received()) {
-    return emit_pending(now_ns, /*is_partial=*/false);
+    return emit_pending(ros_now_ns, mono_now_ns, /*is_partial=*/false);
   }
   return std::nullopt;
 }
 
 std::optional<rm_screw_interfaces::msg::SyncedRobotState> StateAggregator::emit_pending(
-  int64_t now_ns, bool is_partial)
+  int64_t ros_now_ns, int64_t mono_now_ns, bool is_partial)
 {
   if (!pending_.any_received) {
     return std::nullopt;
   }
 
   const double frame_span_ms =
-    static_cast<double>(std::max<int64_t>(0, pending_.last_arrival_ns - pending_.first_arrival_ns)) * 1e-6;
+    static_cast<double>(std::max<int64_t>(0, pending_.last_arrival_mono_ns - pending_.first_arrival_mono_ns)) * 1e-6;
 
   rm_screw_interfaces::msg::SyncedRobotState out = pending_.msg;
   pending_.reset(config_.joint_names, config_.frame_id);
@@ -182,14 +185,14 @@ std::optional<rm_screw_interfaces::msg::SyncedRobotState> StateAggregator::emit_
   }
 
   if (has_round_arrival_) {
-    const int64_t dt_in = now_ns - last_round_ns_;
+    const int64_t dt_in = mono_now_ns - last_round_mono_ns_;
     if (dt_in > 0 && dt_in >= est_input_period_ns_ / 5 && dt_in <= est_input_period_ns_ * 3) {
       est_input_period_ns_ = static_cast<int64_t>(
         std::llround(0.8 * static_cast<double>(est_input_period_ns_) + 0.2 * static_cast<double>(dt_in)));
     }
   }
   has_round_arrival_ = true;
-  last_round_ns_ = now_ns;
+  last_round_mono_ns_ = mono_now_ns;
 
   double sample_error_ms = 0.0;
   double expected_out_period_ms = config_.expected_driver_period_ms;
@@ -202,23 +205,24 @@ std::optional<rm_screw_interfaces::msg::SyncedRobotState> StateAggregator::emit_
       config_.expected_driver_period_ms, 1000.0 / config_.robot_record_rate_hz);
 
     if (has_published_) {
-      if (now_ns < (next_target_ns_ - half_in_ns)) {
+      if (mono_now_ns < (next_target_mono_ns_ - half_in_ns)) {
         ++throttled_count_;
         return std::nullopt;
       }
-      sample_error_ms = std::abs(static_cast<double>(now_ns - next_target_ns_)) * 1e-6;
-      next_target_ns_ += target_period_ns;
-      if (now_ns > next_target_ns_ + target_period_ns) {
-        next_target_ns_ = now_ns + target_period_ns;
+      sample_error_ms = std::abs(static_cast<double>(mono_now_ns - next_target_mono_ns_)) * 1e-6;
+      next_target_mono_ns_ += target_period_ns;
+      // Avoid burst catch-up if next_target_mono_ns_ fell behind (or nearly behind) mono_now_ns.
+      if (next_target_mono_ns_ <= (mono_now_ns + half_in_ns)) {
+        next_target_mono_ns_ = mono_now_ns + target_period_ns;
       }
     } else {
       sample_error_ms = 0.0;
-      next_target_ns_ = now_ns + target_period_ns;
+      next_target_mono_ns_ = mono_now_ns + target_period_ns;
     }
   }
 
   const double period_jitter_ms = has_published_
-    ? std::abs(static_cast<double>(now_ns - last_publish_ns_) * 1e-6 - expected_out_period_ms)
+    ? std::abs(static_cast<double>(mono_now_ns - last_publish_mono_ns_) * 1e-6 - expected_out_period_ms)
     : 0.0;
 
   const bool all_core_valid =
@@ -250,9 +254,9 @@ std::optional<rm_screw_interfaces::msg::SyncedRobotState> StateAggregator::emit_
     ++over_threshold_count_;
   }
 
-  int64_t stamp_ns = now_ns;
-  if (has_published_ && stamp_ns <= last_publish_ns_) {
-    stamp_ns = last_publish_ns_ + 1;
+  int64_t stamp_ns = std::max<int64_t>(0, ros_now_ns);
+  if (has_published_ && stamp_ns <= last_publish_ros_ns_) {
+    stamp_ns = last_publish_ros_ns_ + 1;
   }
   out.header.stamp.sec = static_cast<int32_t>(stamp_ns / 1000000000LL);
   out.header.stamp.nanosec = static_cast<uint32_t>(stamp_ns % 1000000000LL);
@@ -280,15 +284,43 @@ std::optional<rm_screw_interfaces::msg::SyncedRobotState> StateAggregator::emit_
   }
 
   has_published_ = true;
-  last_publish_ns_ = stamp_ns;
+  last_publish_ros_ns_ = stamp_ns;
+  last_publish_mono_ns_ = mono_now_ns;
   return out;
 }
 
 std::optional<rm_screw_interfaces::msg::SyncedRobotState> StateAggregator::on_joint_states(
-  const sensor_msgs::msg::JointState & msg, int64_t now_ns)
+  const sensor_msgs::msg::JointState & msg, int64_t ros_now_ns, int64_t mono_now_ns)
 {
-  auto flushed = prepare_slot(TopicSlot::kJointStates, now_ns);
-  if (msg.position.size() >= 6) {
+  const int64_t mono_ns = resolve_mono_ns(ros_now_ns, mono_now_ns);
+  auto flushed = prepare_slot(TopicSlot::kJointStates, ros_now_ns, mono_ns);
+
+  if (!msg.name.empty()) {
+    std::array<double, 6> mapped{};
+    mapped.fill(kNaN);
+    std::size_t matched = 0;
+    for (std::size_t i = 0; i < 6; ++i) {
+      const std::string & target = config_.joint_names[i];
+      for (std::size_t j = 0; j < msg.name.size() && j < msg.position.size(); ++j) {
+        if (msg.name[j] == target) {
+          mapped[i] = msg.position[j];
+          ++matched;
+          break;
+        }
+      }
+    }
+    if (matched == 6) {
+      pending_.msg.joint_positions = mapped;
+      pending_.msg.joint_positions_valid = all_finite(pending_.msg.joint_positions);
+      if (!pending_.msg.joint_positions_valid) {
+        pending_.msg.joint_positions.fill(kNaN);
+      }
+      pending_.msg.joint_names = config_.joint_names;
+    } else {
+      pending_.msg.joint_positions.fill(kNaN);
+      pending_.msg.joint_positions_valid = false;
+    }
+  } else if (msg.position.size() >= 6) {
     for (std::size_t i = 0; i < 6; ++i) {
       pending_.msg.joint_positions[i] = msg.position[i];
     }
@@ -296,20 +328,17 @@ std::optional<rm_screw_interfaces::msg::SyncedRobotState> StateAggregator::on_jo
     if (!pending_.msg.joint_positions_valid) {
       pending_.msg.joint_positions.fill(kNaN);
     }
-    if (msg.name.size() >= 6) {
-      for (std::size_t i = 0; i < 6; ++i) {
-        pending_.msg.joint_names[i] = msg.name[i];
-      }
-    }
   }
-  auto completed = finalize_if_complete(now_ns);
+
+  auto completed = finalize_if_complete(ros_now_ns, mono_ns);
   return completed.has_value() ? completed : flushed;
 }
 
 std::optional<rm_screw_interfaces::msg::SyncedRobotState> StateAggregator::on_joint_speed(
-  const rm_ros_interfaces::msg::Jointspeed & msg, int64_t now_ns)
+  const rm_ros_interfaces::msg::Jointspeed & msg, int64_t ros_now_ns, int64_t mono_now_ns)
 {
-  auto flushed = prepare_slot(TopicSlot::kJointSpeed, now_ns);
+  const int64_t mono_ns = resolve_mono_ns(ros_now_ns, mono_now_ns);
+  auto flushed = prepare_slot(TopicSlot::kJointSpeed, ros_now_ns, mono_ns);
   if (msg.joint_speed.size() >= 6) {
     for (std::size_t i = 0; i < 6; ++i) {
       pending_.msg.joint_velocities[i] = static_cast<double>(msg.joint_speed[i]) * kDegToRad;
@@ -319,14 +348,15 @@ std::optional<rm_screw_interfaces::msg::SyncedRobotState> StateAggregator::on_jo
       pending_.msg.joint_velocities.fill(kNaN);
     }
   }
-  auto completed = finalize_if_complete(now_ns);
+  auto completed = finalize_if_complete(ros_now_ns, mono_ns);
   return completed.has_value() ? completed : flushed;
 }
 
 std::optional<rm_screw_interfaces::msg::SyncedRobotState> StateAggregator::on_joint_current(
-  const rm_ros_interfaces::msg::Jointcurrent & msg, int64_t now_ns)
+  const rm_ros_interfaces::msg::Jointcurrent & msg, int64_t ros_now_ns, int64_t mono_now_ns)
 {
-  auto flushed = prepare_slot(TopicSlot::kJointCurrent, now_ns);
+  const int64_t mono_ns = resolve_mono_ns(ros_now_ns, mono_now_ns);
+  auto flushed = prepare_slot(TopicSlot::kJointCurrent, ros_now_ns, mono_ns);
   if (msg.joint_current.size() >= 6) {
     for (std::size_t i = 0; i < 6; ++i) {
       pending_.msg.joint_currents[i] = static_cast<double>(msg.joint_current[i]);
@@ -336,14 +366,15 @@ std::optional<rm_screw_interfaces::msg::SyncedRobotState> StateAggregator::on_jo
       pending_.msg.joint_currents.fill(kNaN);
     }
   }
-  auto completed = finalize_if_complete(now_ns);
+  auto completed = finalize_if_complete(ros_now_ns, mono_ns);
   return completed.has_value() ? completed : flushed;
 }
 
 std::optional<rm_screw_interfaces::msg::SyncedRobotState> StateAggregator::on_joint_voltage(
-  const rm_ros_interfaces::msg::Jointvoltage & msg, int64_t now_ns)
+  const rm_ros_interfaces::msg::Jointvoltage & msg, int64_t ros_now_ns, int64_t mono_now_ns)
 {
-  auto flushed = prepare_slot(TopicSlot::kJointVoltage, now_ns);
+  const int64_t mono_ns = resolve_mono_ns(ros_now_ns, mono_now_ns);
+  auto flushed = prepare_slot(TopicSlot::kJointVoltage, ros_now_ns, mono_ns);
   if (msg.joint_voltage.size() >= 6) {
     for (std::size_t i = 0; i < 6; ++i) {
       pending_.msg.joint_voltages[i] = static_cast<double>(msg.joint_voltage[i]);
@@ -353,14 +384,15 @@ std::optional<rm_screw_interfaces::msg::SyncedRobotState> StateAggregator::on_jo
       pending_.msg.joint_voltages.fill(kNaN);
     }
   }
-  auto completed = finalize_if_complete(now_ns);
+  auto completed = finalize_if_complete(ros_now_ns, mono_ns);
   return completed.has_value() ? completed : flushed;
 }
 
 std::optional<rm_screw_interfaces::msg::SyncedRobotState> StateAggregator::on_joint_temperature(
-  const rm_ros_interfaces::msg::Jointtemperature & msg, int64_t now_ns)
+  const rm_ros_interfaces::msg::Jointtemperature & msg, int64_t ros_now_ns, int64_t mono_now_ns)
 {
-  auto flushed = prepare_slot(TopicSlot::kJointTemperature, now_ns);
+  const int64_t mono_ns = resolve_mono_ns(ros_now_ns, mono_now_ns);
+  auto flushed = prepare_slot(TopicSlot::kJointTemperature, ros_now_ns, mono_ns);
   if (msg.joint_temperature.size() >= 6) {
     for (std::size_t i = 0; i < 6; ++i) {
       pending_.msg.joint_temperatures[i] = static_cast<double>(msg.joint_temperature[i]);
@@ -370,42 +402,45 @@ std::optional<rm_screw_interfaces::msg::SyncedRobotState> StateAggregator::on_jo
       pending_.msg.joint_temperatures.fill(kNaN);
     }
   }
-  auto completed = finalize_if_complete(now_ns);
+  auto completed = finalize_if_complete(ros_now_ns, mono_ns);
   return completed.has_value() ? completed : flushed;
 }
 
 std::optional<rm_screw_interfaces::msg::SyncedRobotState> StateAggregator::on_joint_en_flag(
-  const rm_ros_interfaces::msg::Jointenflag & msg, int64_t now_ns)
+  const rm_ros_interfaces::msg::Jointenflag & msg, int64_t ros_now_ns, int64_t mono_now_ns)
 {
-  auto flushed = prepare_slot(TopicSlot::kJointEnFlag, now_ns);
+  const int64_t mono_ns = resolve_mono_ns(ros_now_ns, mono_now_ns);
+  auto flushed = prepare_slot(TopicSlot::kJointEnFlag, ros_now_ns, mono_ns);
   if (msg.joint_en_flag.size() >= 6) {
     for (std::size_t i = 0; i < 6; ++i) {
       pending_.msg.joint_en_flags[i] = msg.joint_en_flag[i];
     }
     pending_.msg.joint_en_flags_valid = true;
   }
-  auto completed = finalize_if_complete(now_ns);
+  auto completed = finalize_if_complete(ros_now_ns, mono_ns);
   return completed.has_value() ? completed : flushed;
 }
 
 std::optional<rm_screw_interfaces::msg::SyncedRobotState> StateAggregator::on_joint_error_code(
-  const rm_ros_interfaces::msg::Jointerrorcode & msg, int64_t now_ns)
+  const rm_ros_interfaces::msg::Jointerrorcode & msg, int64_t ros_now_ns, int64_t mono_now_ns)
 {
-  auto flushed = prepare_slot(TopicSlot::kJointErrorCode, now_ns);
+  const int64_t mono_ns = resolve_mono_ns(ros_now_ns, mono_now_ns);
+  auto flushed = prepare_slot(TopicSlot::kJointErrorCode, ros_now_ns, mono_ns);
   if (msg.joint_error.size() >= 6) {
     for (std::size_t i = 0; i < 6; ++i) {
       pending_.msg.joint_error_codes[i] = msg.joint_error[i];
     }
     pending_.msg.joint_error_codes_valid = true;
   }
-  auto completed = finalize_if_complete(now_ns);
+  auto completed = finalize_if_complete(ros_now_ns, mono_ns);
   return completed.has_value() ? completed : flushed;
 }
 
 std::optional<rm_screw_interfaces::msg::SyncedRobotState> StateAggregator::on_arm_position(
-  const geometry_msgs::msg::Pose & msg, int64_t now_ns)
+  const geometry_msgs::msg::Pose & msg, int64_t ros_now_ns, int64_t mono_now_ns)
 {
-  auto flushed = prepare_slot(TopicSlot::kArmPosition, now_ns);
+  const int64_t mono_ns = resolve_mono_ns(ros_now_ns, mono_now_ns);
+  auto flushed = prepare_slot(TopicSlot::kArmPosition, ros_now_ns, mono_ns);
   const bool valid =
     std::isfinite(msg.position.x) && std::isfinite(msg.position.y) && std::isfinite(msg.position.z) &&
     std::isfinite(msg.orientation.x) && std::isfinite(msg.orientation.y) &&
@@ -414,66 +449,71 @@ std::optional<rm_screw_interfaces::msg::SyncedRobotState> StateAggregator::on_ar
     pending_.msg.end_effector_pose = msg;
     pending_.msg.end_effector_pose_valid = true;
   }
-  auto completed = finalize_if_complete(now_ns);
+  auto completed = finalize_if_complete(ros_now_ns, mono_ns);
   return completed.has_value() ? completed : flushed;
 }
 
 std::optional<rm_screw_interfaces::msg::SyncedRobotState> StateAggregator::on_six_force(
-  const rm_ros_interfaces::msg::Sixforce & msg, int64_t now_ns)
+  const rm_ros_interfaces::msg::Sixforce & msg, int64_t ros_now_ns, int64_t mono_now_ns)
 {
-  auto flushed = prepare_slot(TopicSlot::kSixForce, now_ns);
+  const int64_t mono_ns = resolve_mono_ns(ros_now_ns, mono_now_ns);
+  auto flushed = prepare_slot(TopicSlot::kSixForce, ros_now_ns, mono_ns);
   copy_six_force(msg, pending_.msg.raw_six_force);
   pending_.msg.raw_six_force_valid = all_finite(pending_.msg.raw_six_force);
   if (!pending_.msg.raw_six_force_valid) {
     pending_.msg.raw_six_force.fill(kNaN);
   }
-  auto completed = finalize_if_complete(now_ns);
+  auto completed = finalize_if_complete(ros_now_ns, mono_ns);
   return completed.has_value() ? completed : flushed;
 }
 
 std::optional<rm_screw_interfaces::msg::SyncedRobotState> StateAggregator::on_six_zero_force(
-  const rm_ros_interfaces::msg::Sixforce & msg, int64_t now_ns)
+  const rm_ros_interfaces::msg::Sixforce & msg, int64_t ros_now_ns, int64_t mono_now_ns)
 {
-  auto flushed = prepare_slot(TopicSlot::kSixZeroForce, now_ns);
+  const int64_t mono_ns = resolve_mono_ns(ros_now_ns, mono_now_ns);
+  auto flushed = prepare_slot(TopicSlot::kSixZeroForce, ros_now_ns, mono_ns);
   copy_six_force(msg, pending_.msg.zero_six_force);
   pending_.msg.zero_six_force_valid = all_finite(pending_.msg.zero_six_force);
   if (!pending_.msg.zero_six_force_valid) {
     pending_.msg.zero_six_force.fill(kNaN);
   }
-  auto completed = finalize_if_complete(now_ns);
+  auto completed = finalize_if_complete(ros_now_ns, mono_ns);
   return completed.has_value() ? completed : flushed;
 }
 
 std::optional<rm_screw_interfaces::msg::SyncedRobotState> StateAggregator::on_arm_coordinate(
-  const std_msgs::msg::UInt16 & msg, int64_t now_ns)
+  const std_msgs::msg::UInt16 & msg, int64_t ros_now_ns, int64_t mono_now_ns)
 {
-  auto flushed = prepare_slot(TopicSlot::kArmCoordinate, now_ns);
+  const int64_t mono_ns = resolve_mono_ns(ros_now_ns, mono_now_ns);
+  auto flushed = prepare_slot(TopicSlot::kArmCoordinate, ros_now_ns, mono_ns);
   pending_.msg.force_coordinate = msg.data;
   pending_.msg.force_coordinate_valid = true;
-  auto completed = finalize_if_complete(now_ns);
+  auto completed = finalize_if_complete(ros_now_ns, mono_ns);
   return completed.has_value() ? completed : flushed;
 }
 
 std::optional<rm_screw_interfaces::msg::SyncedRobotState> StateAggregator::on_arm_current_status(
-  const rm_ros_interfaces::msg::Armcurrentstatus & msg, int64_t now_ns)
+  const rm_ros_interfaces::msg::Armcurrentstatus & msg, int64_t ros_now_ns, int64_t mono_now_ns)
 {
-  auto flushed = prepare_slot(TopicSlot::kArmCurrentStatus, now_ns);
+  const int64_t mono_ns = resolve_mono_ns(ros_now_ns, mono_now_ns);
+  auto flushed = prepare_slot(TopicSlot::kArmCurrentStatus, ros_now_ns, mono_ns);
   pending_.msg.arm_current_status = msg.arm_current_status;
   pending_.msg.arm_current_status_valid = true;
-  auto completed = finalize_if_complete(now_ns);
+  auto completed = finalize_if_complete(ros_now_ns, mono_ns);
   return completed.has_value() ? completed : flushed;
 }
 
 std::optional<rm_screw_interfaces::msg::SyncedRobotState> StateAggregator::check_partial_timeout(
-  int64_t now_ns)
+  int64_t ros_now_ns, int64_t mono_now_ns)
 {
   if (!pending_.any_received || config_.partial_frame_timeout_ms <= 0.0) {
     return std::nullopt;
   }
+  const int64_t mono_ns = resolve_mono_ns(ros_now_ns, mono_now_ns);
   const int64_t timeout_ns =
     static_cast<int64_t>(std::llround(config_.partial_frame_timeout_ms * 1e6));
-  if ((now_ns - pending_.first_arrival_ns) >= timeout_ns) {
-    return emit_pending(now_ns, /*is_partial=*/true);
+  if ((mono_ns - pending_.first_arrival_mono_ns) >= timeout_ns) {
+    return emit_pending(ros_now_ns, mono_ns, /*is_partial=*/true);
   }
   return std::nullopt;
 }

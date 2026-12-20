@@ -138,6 +138,13 @@ public:
   std::map<std::string, StreamSummary> snapshot_streams() const;
 
 private:
+  enum class WriterState
+  {
+    kIdle,
+    kRecording,
+    kStopping
+  };
+
   struct CsvTask
   {
     std::string stream_key;
@@ -171,8 +178,8 @@ private:
     StreamSummary summary;
   };
 
-  void csv_worker_loop();
-  void image_worker_loop();
+  void csv_worker_loop(std::string active_session_dir);
+  void image_worker_loop(std::string active_session_dir);
   void write_session_meta(
     const std::string & status,
     const std::string & stop_iso,
@@ -183,7 +190,7 @@ private:
   std::string output_root_;
 
   mutable std::mutex state_mutex_;
-  bool is_recording_{false};
+  WriterState state_{WriterState::kIdle};
   std::string session_name_;
   std::string session_dir_;
   bool active_include_depth_{false};

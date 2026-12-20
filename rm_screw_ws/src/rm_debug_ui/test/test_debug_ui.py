@@ -174,7 +174,7 @@ def test_full_stack_http_ros2_integration():
             # 1) GET / serves offline HTML
             code, html = _http_get(f"{base}/")
             assert code == 200
-            assert "RM65-6F 多工具调试控制台" in html
+            assert "RM65-6FB 多工具工作台" in html
             assert "http://" not in html and "https://" not in html
 
             # 2) GET /api/state returns strict JSON with null for NaN
@@ -388,11 +388,18 @@ def test_process_manager_rm_driver_and_conflict_guard():
 
 
 def test_index_html_is_offline():
-    html_path = Path(__file__).resolve().parent.parent / "rm_debug_ui" / "static" / "index.html"
-    html = html_path.read_text(encoding="utf-8")
+    static_dir = Path(__file__).resolve().parent.parent / "rm_debug_ui" / "static"
+    html = (static_dir / "index.html").read_text(encoding="utf-8")
+    bjs = (static_dir / "blockly_workspace.js").read_text(encoding="utf-8")
     assert "http://" not in html and "https://" not in html
+    assert "http://" not in bjs and "https://" not in bjs
+    assert "/static/vendor/blockly/blockly_compressed.js" in html
+    assert "/static/blockly_workspace.js" in html
+    assert "/static/vendor/blockly/media/" in bjs
+    assert "sounds: false" in bjs
     assert "/api/ros/graph" in html
-    assert "ROS 2 话题与节点实时监控" in html
+    assert "底层工程诊断" in html
+    assert "一键系统就绪" in html
     assert "arm-3d-canvas" in html
     assert "RM65_6FB_JOINTS" in html
     assert "/api/trajectory/preview" in html
@@ -651,13 +658,26 @@ def test_teach_control_lockout_modes_and_save():
             },
         )
         stub.log_event = lambda lvl, msg: stub._events.append((lvl, msg))
-        stub._teach_snapshot_unlocked = lambda: DebugUiRosBridge._teach_snapshot_unlocked(stub)
-        stub._capture_live_waypoint_unlocked = lambda *a, **kw: DebugUiRosBridge._capture_live_waypoint_unlocked(stub, *a, **kw)
-        stub._renumber_default_checkpoints_unlocked = lambda: DebugUiRosBridge._renumber_default_checkpoints_unlocked(stub)
-        stub._is_motion_cmd_online = lambda max_age_s=0.5: DebugUiRosBridge._is_motion_cmd_online(stub, max_age_s)
-        stub._publish_stop_once = lambda: DebugUiRosBridge._publish_stop_once(stub)
-        stub.cleanup_module_cache = lambda name: DebugUiRosBridge.cleanup_module_cache(stub, name)
-        stub.teach_set_mode = lambda payload: DebugUiRosBridge.teach_set_mode(stub, payload)
+        stub.invalidate_fs_cache = lambda: None
+        stub.get_active_tool_tcp_offset = lambda prof=None: (prof or "", None)
+        for mname in (
+            "_teach_snapshot_unlocked",
+            "_sync_teach_derived_unlocked",
+            "_find_step_index_unlocked",
+            "_is_robot_fresh_unlocked",
+            "_capture_live_pose_unlocked",
+            "_capture_live_waypoint_unlocked",
+            "_renumber_default_checkpoints_unlocked",
+            "_is_motion_cmd_online",
+            "_wait_motion_cmd_quiet",
+            "_publish_stop_once",
+            "cleanup_module_cache",
+            "_teach_set_mode_impl",
+            "_teach_start_session_impl",
+            "_teach_stop_session_impl",
+            "teach_set_mode",
+        ):
+            setattr(stub, mname, getattr(DebugUiRosBridge, mname).__get__(stub, SimpleNamespace))
 
         # Must start session before marking waypoints or switching mode
         assert DebugUiRosBridge.teach_control(stub, {"action": "add_checkpoint"})["ok"] is False
@@ -797,20 +817,20 @@ def test_index_html_has_manual_teach_ui():
     html_path = Path(__file__).resolve().parent.parent / "rm_debug_ui" / "static" / "index.html"
     html = html_path.read_text(encoding="utf-8")
     assert "http://" not in html and "https://" not in html
-    assert "/api/teach/control" in html
-    assert "/api/teach/mode" in html
-    assert "/api/trajectory/plan" in html
-    assert "删除终点" in html
-    assert "人手拖动机械臂" in html
-    assert "SpaceMouse" in html
-    assert "teach-loop-chk" in html
-    assert "rebuildTeachGhostPlan" in html
-    assert "teachDeleteCheckpoint" in html
-    # File browser & double-click detail view assertions
-    for tok in ("stab-files", "files-list-view", "files-detail-view", "openTrajectoryFile", "closeTrajectoryFile", "返回全部轨迹", "ondblclick"):
-        assert tok in html, f"missing {tok}"
-    # Regression guard: live-state toggle switches exist for teach & all modules
-    for sid in (
+    for tok in (
+        "/api/system/ready",
+        "/api/teach/control",
+        "/api/teach/mode",
+        "/api/trajectory/plan",
+        "/api/trajectory/save_steps",
+        "blockly-div",
+        "step-list-view",
+        "task-lib-modal",
+        "task-runner-banner",
+        "diag-drawer",
+        "btn-save-plan",
+        "btn-exec-step",
+        "btn-reteach-sel",
         "sw-teach-session",
         "sw-teach-drag",
         "sw-teach-sm",
@@ -819,28 +839,16 @@ def test_index_html_has_manual_teach_ui():
         "sw-proc-cameras",
         "sw-proc-tool_manager",
         "sw-proc-spacemouse",
+        "sw-proc-spacenav",
         "sw-proc-orchestrator",
+        "sw-bench-bypass",
+        "sw-scr-bench-mode",
+        "scrDbgStop()",
     ):
-        assert f'id="{sid}"' in html, f"missing switch {sid}"
-    # Regression guard: manual teaching panel must sit inside Panel 0 beside the 3D canvas
-    assert html.index('id="teach-wp-tbody"') < html.index("Panel 1: Process Manager")
-    # Ensure no duplicate teach-wp-tbody IDs
-    assert html.count('id="teach-wp-tbody"') == 1
-    assert html.count('id="teach-session"') == 1
-    # Ensure proj(item.p3) receives a 3-array, not 3 scalar args
+        assert tok in html, f"missing {tok}"
     assert "proj(item.p3[0]" not in html
-    assert "proj(item.p3)" in html
-    # SpaceMouse read-only connect button & switch assertions
-    for tok in ("btn-connect-sm", "sw-proc-spacenav", "btn-sm-tab-connect", "toggleSpacenavConnect", "sm-conn-status"):
-        assert tok in html, f"missing {tok}"
-    # Lit-vs-extinguished visual feedback assertions
-    for tok in ("btn-state-off", "btn-state-lit", "is-off", "is-lit", "pi-spacenav", "pi-rm_driver", "sm-conn-bar", "card-recorder", "setLitState"):
-        assert tok in html, f"missing {tok}"
-    # data_recorder row cleanup: no duplicate driver checkbox, renamed to 工具头补偿
     assert 'id="dr-drv"' not in html
     assert "含驱动" not in html
-    assert "工具头补偿" in html
-
 
 def test_spacenav_launch_cmd_and_dedup():
     pm = ProcessManager()
@@ -1113,7 +1121,7 @@ def test_checkpoint_tool_state_linkage_and_persistence():
     assert n1["tool_params"]["min_vacuum_pct"] == 50
     assert n1["tool_params"]["timeout_s"] == 25.5
     assert n1["dwell_s"] == 0.0
-    assert n1["on_fail"] == "return_start_abort"
+    assert n1["on_fail"] == "pause"
 
     # 2) Persist & edit round-trip in YamlConfigStore
     with tempfile.TemporaryDirectory() as tmp:
@@ -1178,6 +1186,7 @@ def test_checkpoint_tool_state_linkage_and_persistence():
         store = YamlConfigStore(str(ws_src), trajectories_root=str(traj_root))
         node = SimpleNamespace(
             _lock=threading.Lock(),
+            _last_rx={"robot": time.monotonic()},
             _joints_rad=[0.0, 0.3, 0.9, 0.0, 1.2, 0.0],
             _tcp_pose={"x": -0.25, "y": 0.0, "z": 0.45, "qx": 1.0, "qy": 0.0, "qz": 0.0, "qw": 0.0},
             _tool_state={
@@ -1203,7 +1212,19 @@ def test_checkpoint_tool_state_linkage_and_persistence():
             yaml_store=store,
             log_event=lambda *_a, **_k: None,
         )
-        for mname in ("_teach_snapshot_unlocked", "_infer_tool_fields_from_live_unlocked", "_capture_live_waypoint_unlocked", "_renumber_default_checkpoints_unlocked", "teach_control"):
+        for mname in (
+            "_teach_snapshot_unlocked",
+            "_sync_teach_derived_unlocked",
+            "_find_step_index_unlocked",
+            "_is_robot_fresh_unlocked",
+            "_capture_live_pose_unlocked",
+            "_infer_tool_fields_from_live_unlocked",
+            "_capture_live_waypoint_unlocked",
+            "_renumber_default_checkpoints_unlocked",
+            "_teach_start_session_impl",
+            "_teach_stop_session_impl",
+            "teach_control",
+        ):
             setattr(node, mname, getattr(DebugUiRosBridge, mname).__get__(node, SimpleNamespace))
         assert node.teach_control({"action": "start_session", "session_name": "s1"})["ok"]
         add_r = node.teach_control({"action": "add_checkpoint", "capture_live_tool": True})
@@ -1236,9 +1257,640 @@ def test_checkpoint_tool_state_linkage_and_persistence():
     # 4) UI DOM assertions
     html_path = Path(__file__).resolve().parent.parent / "rm_debug_ui" / "static" / "index.html"
     html = html_path.read_text(encoding="utf-8")
-    for dom_id in ("teach-live-tool-bar", "cp-tool-editor", "teach-auto-capture-tool", "cpe-tool", "cpe-action", "cpe-hold", "cpe-on-fail"):
+    for dom_id in ("blockly-div", "step-list-view", "btn-save-plan", "btn-exec-step", "task-runner-banner", "sw-teach-session", "sw-teach-drag", "sw-teach-sm"):
         assert f'id="{dom_id}"' in html, f"missing #{dom_id}"
     assert "http://" not in html and "https://" not in html
     ids = re.findall(r'\bid="([^"]+)"', html)
     dups = sorted({i for i in ids if ids.count(i) > 1})
     assert not dups, f"Duplicate DOM IDs: {dups}"
+
+
+def test_save_params_unknown_group_and_float_coercion():
+    with tempfile.TemporaryDirectory() as td:
+        ws_root = Path(td)
+        ws_src = ws_root / "src"
+        (ws_src / "rm_spacemouse_teleop" / "config").mkdir(parents=True)
+        (ws_src / "rm_task_orchestrator" / "config").mkdir(parents=True)
+        (ws_root / "install" / "rm_spacemouse_teleop" / "share" / "rm_spacemouse_teleop" / "config").mkdir(parents=True)
+        (ws_root / "install" / "rm_task_orchestrator" / "share" / "rm_task_orchestrator" / "config").mkdir(parents=True)
+
+        (ws_src / "rm_spacemouse_teleop" / "config" / "spacemouse_teleop.yaml").write_text(
+            yaml.safe_dump({"spacemouse_teleop_node": {"ros__parameters": {"speed_scale": 0.5}}}),
+            encoding="utf-8",
+        )
+        (ws_src / "rm_task_orchestrator" / "config" / "trajectory_orchestrator.yaml").write_text(
+            yaml.safe_dump({"trajectory_recorder_replayer_node": {"ros__parameters": {"min_safe_z_m": 0.02}}}),
+            encoding="utf-8",
+        )
+
+        store = YamlConfigStore(str(ws_src))
+
+        # Unknown group MUST return ok=False dict (never None!)
+        unk = store.save_params("nonexistent_group", {"foo": 1})
+        assert isinstance(unk, dict) and unk["ok"] is False
+
+        # Integer values for ROS double / double[] keys must be coerced to float and synced to install/
+        res_sm = store.save_params(
+            "spacemouse",
+            {
+                "speed_scale": 1,
+                "axis_signs": [-1, 1, 1, 1, -1, 1],
+                "tcp_offset_xyz": [0, 0, 0.258],
+            },
+        )
+        assert res_sm["ok"] is True and res_sm["synced_install"] is True
+        saved_sm = yaml.safe_load(
+            (ws_src / "rm_spacemouse_teleop" / "config" / "spacemouse_teleop.yaml").read_text(encoding="utf-8")
+        )["spacemouse_teleop_node"]["ros__parameters"]
+        assert type(saved_sm["speed_scale"]) is float
+        assert all(type(x) is float for x in saved_sm["axis_signs"])
+        assert all(type(x) is float for x in saved_sm["tcp_offset_xyz"])
+        inst_sm = ws_root / "install" / "rm_spacemouse_teleop" / "share" / "rm_spacemouse_teleop" / "config" / "spacemouse_teleop.yaml"
+        assert inst_sm.is_file()
+
+        # Invalid numeric / NaN must return ok=False cleanly (no exception)
+        assert store.save_params("spacemouse", {"speed_scale": "not_a_number"})["ok"] is False
+        assert store.save_params("spacemouse", {"axis_signs": [1, 2]})["ok"] is False
+        assert store.save_params("orchestrator", {"min_safe_z_m": float("nan")})["ok"] is False
+
+
+def test_stop_at_point_enforced_when_tool_action_or_dwell():
+    from rm_debug_ui.yaml_store import normalize_checkpoint_tool_fields
+
+    # Even if caller explicitly passes stop_at_point=False, tool_action != "none" forces True
+    c1 = normalize_checkpoint_tool_fields({
+        "name": "CP1",
+        "role": "checkpoint",
+        "tool_action": "suck",
+        "stop_at_point": False,
+    })
+    assert c1["stop_at_point"] is True
+
+    # Even if tool_action == "none", dwell_s > 0 forces True
+    c2 = normalize_checkpoint_tool_fields({
+        "name": "CP2",
+        "role": "checkpoint",
+        "tool_action": "none",
+        "dwell_s": 0.5,
+        "stop_at_point": False,
+    })
+    assert c2["stop_at_point"] is True
+
+    # Plain transit point with no action and zero dwell allows stop_at_point=False
+    c3 = normalize_checkpoint_tool_fields({
+        "name": "CP3",
+        "role": "checkpoint",
+        "tool_action": "none",
+        "dwell_s": 0.0,
+        "stop_at_point": False,
+    })
+    assert c3["stop_at_point"] is False
+
+
+def test_v2_steps_save_load_move_reteach_replace_and_auto_arch_skip():
+    from types import SimpleNamespace
+    from rm_debug_ui.ros_bridge import DebugUiRosBridge
+
+    with tempfile.TemporaryDirectory() as td:
+        ws_src = Path(td) / "src"
+        traj_root = Path(td) / "trajs"
+        store = YamlConfigStore(str(ws_src), trajectories_root=str(traj_root))
+
+        steps = [
+            {
+                "id": "st_pick1",
+                "name": "吸取位",
+                "skill": "suction_pick",
+                "role": "checkpoint",
+                "has_pose": True,
+                "motion_type": "joint_scurve",
+                "joints_rad": [0.1, 0.2, 0.3, 0.0, 1.0, 0.0],
+                "tcp_mm": [100.0, 200.0, 400.0],
+                "task": "pick",
+                "tool": "suction_evs01",
+                "tool_action": "suck",
+                "tool_params": {"target_vacuum_pct": 60},
+                "hold_monitor": "suction_attached",
+                "approach_offset_mm": 40.0,
+            },
+            {
+                "id": "st_wait1",
+                "name": "稳压等待",
+                "skill": "wait",
+                "role": "checkpoint",
+                "has_pose": False,
+                "tool_action": "wait",
+                "dwell_s": 1.2,
+            },
+            {
+                "id": "st_end1",
+                "name": "放置终点",
+                "skill": "suction_place",
+                "role": "end",
+                "has_pose": True,
+                "motion_type": "linear_scurve",
+                "joints_rad": [0.3, 0.2, 0.4, 0.0, 1.0, 0.0],
+                "tcp_mm": [150.0, 200.0, 380.0],
+                "task": "place",
+                "tool": "suction_evs01",
+                "tool_action": "release",
+            },
+        ]
+        captured_cmds = []
+
+        def fake_planner(cmd):
+            captured_cmds.append(list(cmd))
+            out_dir = Path(cmd[2])
+            (out_dir / "planned_trajectory_data.csv").write_text(
+                "step,t_s,j1_rad,j2_rad,j3_rad,j4_rad,j5_rad,j6_rad,x_m,y_m,z_m\n"
+                "0,0.0,0.1,0.2,0.3,0,1,0,0.1,0.2,0.4\n"
+                "1,0.5,0.3,0.2,0.4,0,1,0,0.15,0.2,0.38\n",
+                encoding="utf-8",
+            )
+            return (0, '{"ok":true,"num_samples":2,"duration_sec":0.5}\n', "")
+
+        sv = store.save_taught_waypoints(
+            "v2_blockly_demo",
+            [],
+            None,
+            auto_plan=True,
+            planner_runner=fake_planner,
+            steps=steps,
+            blockly_state={"blocks": {"languageVersion": 0}},
+            tool_profile="suction_evs01",
+        )
+        assert sv["ok"] is True and sv["planned"] is True and sv["plan_stale"] is False
+        assert "--tool-profile" in captured_cmds[0] and "suction_evs01" in captured_cmds[0]
+        assert "--tcp-offset" in captured_cmds[0] and "0.000000,0.000000,0.258000" in captured_cmds[0]
+
+        # Verify CSV has motion_type,stop_at_point,tool_action and inject an auto_arch row
+        csv_path = Path(sv["dir"]) / "waypoints_data.csv"
+        csv_txt = csv_path.read_text(encoding="utf-8")
+        assert "motion_type,stop_at_point,tool_action" in csv_txt.splitlines()[0]
+        lines = csv_txt.strip().splitlines()
+        arch_row = "arch1,auto_arch,0.2,0.2,0.35,0.0,1.0,0.0,0.12,0.2,0.5,joint_scurve,0,none"
+        lines.insert(2, arch_row)
+        csv_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+        # read_trajectory_preview must skip auto_arch when merging with taught_waypoints.json
+        prev = store.read_trajectory_preview(sv["dir"])
+        assert prev["ok"] is True
+        assert prev["schema_version"] == 2
+        assert prev["plan_stale"] is False
+        assert prev["blockly_state"] == {"blocks": {"languageVersion": 0}}
+        assert len(prev["steps"]) == 3
+        assert prev["steps"][1]["has_pose"] is False
+        assert len(prev["waypoints"]) == 2
+        assert prev["waypoints"][0]["id"] == "st_pick1"
+        assert prev["waypoints"][1]["id"] == "st_end1"
+        assert prev["waypoints"][1]["tool_action"] == "release"
+
+        # save_trajectory_steps marks plan_stale=True when replan=False
+        st_res = store.save_trajectory_steps(sv["dir"], steps[:1], replan=False)
+        assert st_res["ok"] is True and st_res["plan_stale"] is True
+        # <2 posed steps removes stale planned_trajectory_data.csv
+        assert not (Path(sv["dir"]) / "planned_trajectory_data.csv").is_file()
+
+        # Bridge step actions: add_step, move_step, reteach_pose, replace_steps, delete_step
+        stub = SimpleNamespace(
+            _lock=threading.Lock(),
+            _mode_lock=threading.Lock(),
+            _last_rx={"robot": time.monotonic()},
+            _events=[],
+            _joints_rad=[0.1, 0.2, 0.3, 0.0, 1.0, 0.0],
+            _tcp_pose={"x": 0.1, "y": 0.2, "z": 0.4, "qx": 0.0, "qy": 0.0, "qz": 0.0, "qw": 1.0},
+            _tool_state={"state_valid": False, "active_tool_id": "unknown"},
+            _teach={
+                "active": True, "session_name": "s2", "control_mode": "idle",
+                "drag_active": False, "drag_mode": "multi_6d", "singular_wall": True,
+                "steps": [], "checkpoints": [], "endpoint": None, "endpoint_locked": False,
+                "blockly_state": None, "last_saved_dir": "", "spacemouse_started_by_teach": False,
+            },
+            yaml_store=store,
+            log_event=lambda *_a, **_k: None,
+            invalidate_fs_cache=lambda: None,
+        )
+        for mname in (
+            "_is_robot_fresh_unlocked", "_capture_live_pose_unlocked", "_sync_teach_derived_unlocked",
+            "_teach_snapshot_unlocked", "_find_step_index_unlocked", "_renumber_default_checkpoints_unlocked",
+            "teach_control",
+        ):
+            setattr(stub, mname, getattr(DebugUiRosBridge, mname).__get__(stub, SimpleNamespace))
+
+        a1 = stub.teach_control({"action": "add_step", "id": "st_a", "name": "A", "skill": "suction_pick", "tool": "suction_evs01", "tool_action": "suck", "capture_pose": True})
+        a2 = stub.teach_control({"action": "add_step", "id": "st_b", "name": "B", "skill": "wait", "capture_pose": False, "dwell_s": 0.8})
+        assert a1["ok"] and a2["ok"] and len(a2["teach"]["steps"]) == 2
+        mv = stub.teach_control({"action": "move_step", "step_id": "st_b", "direction": "up"})
+        assert mv["ok"] and [s["id"] for s in mv["teach"]["steps"]] == ["st_b", "st_a"]
+
+        # Reteach pose updates ONLY pose fields, preserves skill/tool/tool_action
+        stub._joints_rad = [0.5, 0.4, 0.3, 0.1, 0.9, -0.2]
+        stub._tcp_pose = {"x": 0.25, "y": 0.1, "z": 0.5, "qx": 0.0, "qy": 0.0, "qz": 0.0, "qw": 1.0}
+        rt = stub.teach_control({"action": "reteach_pose", "step_id": "st_a"})
+        assert rt["ok"]
+        assert abs(rt["step"]["joints_rad"][0] - 0.5) < 1e-6
+        assert rt["step"]["skill"] == "suction_pick"
+        assert rt["step"]["tool_action"] == "suck"
+
+        # replace_steps syncs full sequence + blockly_state
+        rp = stub.teach_control({"action": "replace_steps", "steps": steps, "blockly_state": {"k": "v"}})
+        assert rp["ok"] and rp["step_count"] == 3 and rp["teach"]["blockly_state"] == {"k": "v"}
+
+        ds = stub.teach_control({"action": "delete_step", "step_id": "st_wait1"})
+        assert ds["ok"] and len(ds["teach"]["steps"]) == 2
+
+
+def test_http_static_serving_and_traversal_blocking():
+    from types import SimpleNamespace
+    import urllib.error
+
+    with tempfile.TemporaryDirectory() as td:
+        static_dir = Path(td) / "static"
+        vendor_dir = static_dir / "vendor" / "blockly"
+        vendor_dir.mkdir(parents=True)
+        index_html = static_dir / "index.html"
+        index_html.write_text("<html>ok</html>", encoding="utf-8")
+        (vendor_dir / "demo.js").write_text("console.log('hi');", encoding="utf-8")
+        (vendor_dir / "._hidden.js").write_text("junk", encoding="utf-8")
+        secret_file = Path(td) / "secret.txt"
+        secret_file.write_text("TOP_SECRET", encoding="utf-8")
+
+        bridge = SimpleNamespace(snapshot=lambda: {"ok": True}, log_event=lambda *_a: None, invalidate_fs_cache=lambda: None)
+        pm = SimpleNamespace(get_logs=lambda _n, _t: [])
+        ys = YamlConfigStore(td)
+        stop_evt = threading.Event()
+        server = create_http_server("127.0.0.1", 0, bridge, pm, ys, index_html, shutdown_event=stop_evt)
+        port = server.server_address[1]
+        th = threading.Thread(target=server.serve_forever, daemon=True)
+        th.start()
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/static/vendor/blockly/demo.js", timeout=3.0) as r:
+                assert r.status == 200
+                assert "javascript" in r.headers.get("Content-Type", "")
+                assert "max-age=" in r.headers.get("Cache-Control", "")
+                assert r.read().decode("utf-8") == "console.log('hi');"
+
+            for bad_path in (
+                "/static/../secret.txt",
+                "/static/%2e%2e/secret.txt",
+                "/static/vendor/blockly/._hidden.js",
+            ):
+                try:
+                    urllib.request.urlopen(f"http://127.0.0.1:{port}{bad_path}", timeout=3.0)
+                    assert False, f"Should have blocked {bad_path}"
+                except urllib.error.HTTPError as exc:
+                    assert exc.code in (403, 404)
+
+            # Bad int param returns 400
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/api/process/logs?name=rm_driver&tail=abc", timeout=3.0)
+                assert False, "Should have returned 400"
+            except urllib.error.HTTPError as exc:
+                assert exc.code == 400
+        finally:
+            stop_evt.set()
+            server.shutdown()
+            server.server_close()
+
+
+def test_motion_interlock_and_stop_drag_failure_preserves_flag():
+    from types import SimpleNamespace
+    from rm_debug_ui.ros_bridge import DebugUiRosBridge
+
+    class FailingStopDrag:
+        def start_drag(self, mode="multi_6d", singular_wall=True):
+            return {"ok": True, "mode": mode, "message": "started"}
+
+        def stop_drag(self):
+            return {"ok": False, "message": "TCP timeout"}
+
+    class MockPm:
+        def __init__(self):
+            self.running = {"spacemouse": False, "orchestrator": False}
+
+        def statuses(self):
+            return {k: {"running": v} for k, v in self.running.items()}
+
+        def start(self, name, opts=None):
+            self.running[name] = True
+            return {"ok": True, "message": f"{name} started"}
+
+        def stop(self, name):
+            self.running[name] = False
+            return {"ok": True, "message": f"{name} stopped"}
+
+    pm = MockPm()
+    stub = SimpleNamespace(
+        _lock=threading.Lock(),
+        _mode_lock=threading.Lock(),
+        _graph_lock=threading.Lock(),
+        _last_rx={"robot": time.monotonic()},
+        _events=[],
+        _drag=FailingStopDrag(),
+        process_manager=pm,
+        _cli_traj_rep=SimpleNamespace(service_is_ready=lambda: False),
+        _cli_tool=SimpleNamespace(service_is_ready=lambda: False),
+        _pub_stop=SimpleNamespace(publish=lambda _m: None),
+        _joints_rad=[0.1, -0.2, 0.8, 0.0, 1.2, 0.0],
+        _joint_error_codes=[0] * 6,
+        _task_runner={"state": "IDLE"},
+        _teach={
+            "active": True, "session_name": "s1", "control_mode": "hand_drag",
+            "drag_active": True, "drag_mode": "multi_6d", "singular_wall": True,
+            "steps": [], "checkpoints": [], "endpoint": None, "endpoint_locked": False,
+            "blockly_state": None, "last_saved_dir": "", "spacemouse_started_by_teach": False,
+        },
+        log_event=lambda *_a, **_k: None,
+        count_publishers=lambda _t: 0,
+    )
+    for mname in (
+        "_is_robot_fresh_unlocked", "_is_motion_cmd_online", "_wait_motion_cmd_quiet",
+        "_teach_snapshot_unlocked", "_publish_stop_once", "cleanup_module_cache",
+        "check_external_motion_publishers", "check_motion_owner_conflict",
+        "_teach_set_mode_impl", "teach_set_mode", "call_emergency_stop",
+        "_call_trajectory_replay_play", "call_trajectory_replay",
+    ):
+        setattr(stub, mname, getattr(DebugUiRosBridge, mname).__get__(stub, SimpleNamespace))
+
+    # 1) Motion interlock blocks spacemouse and replay while drag_active=True
+    assert stub.check_motion_owner_conflict("spacemouse") is not None
+    rep_res = stub.call_trajectory_replay({"action": "play", "trajectory_dir": "/tmp/x", "speed_scale": 0.2})
+    assert rep_res["ok"] is False
+
+    # 2) stop_drag failure on idle exit MUST keep drag_active=True!
+    idle_res = stub.teach_set_mode({"mode": "idle"})
+    assert idle_res["ok"] is False
+    assert idle_res["teach"]["drag_active"] is True
+
+    # 3) stop_drag failure on estop MUST keep drag_active=True!
+    stub.call_emergency_stop()
+    assert stub._teach["drag_active"] is True
+
+
+def test_drag_controller_skips_missing_command_frames():
+    import socket
+    from rm_debug_ui.drag_controller import RealManDragController
+
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", 0))
+    port = srv.getsockname()[1]
+    srv.listen(2)
+    stop_evt = threading.Event()
+
+    def serve():
+        srv.settimeout(0.2)
+        while not stop_evt.is_set():
+            try:
+                conn, _ = srv.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            try:
+                conn.recv(4096)
+                # Frame missing "command" key must be skipped!
+                conn.sendall(b'{"set_state":false,"noise":123}\r\n')
+                conn.sendall(b'{"command":"stop_drag_teach","drag_teach":true}\r\n')
+            finally:
+                conn.close()
+
+    th = threading.Thread(target=serve, daemon=True)
+    th.start()
+    try:
+        dc = RealManDragController(host="127.0.0.1", port=port, timeout_s=2.0)
+        res = dc.stop_drag()
+        assert res["ok"] is True, res
+    finally:
+        stop_evt.set()
+        srv.close()
+        th.join(timeout=1.0)
+
+
+def test_screw_hole_normalization_and_blockly_upgrade():
+    import json
+    from rm_debug_ui.yaml_store import YamlConfigStore, normalize_step_fields
+
+    st = normalize_step_fields(
+        {
+            "id": "blk_s1",
+            "name": "孔1",
+            "kind": "screw_hole",
+            "has_pose": True,
+            "joints_rad": [-0.03, 0.22, 1.35, 0.03, 1.57, -3.14],
+            "tool": "screwdriver",
+            "tool_action": "next",
+            "approach_offset_mm": 65.0,
+            "tool_params": {"torque_timeout_s": 12.5, "stop_after": True},
+        }
+    )
+    assert st["skill"] == "screw_hole"
+    assert st["approach_offset_mm"] == 65.0
+    assert st["tool_params"]["approach_offset_mm"] == 65.0
+    assert st["tool_params"]["torque_timeout_s"] == 12.5
+    assert st["tool_params"]["stop_after"] is True
+    assert st["stop_at_point"] is True
+
+    st_stop = normalize_step_fields(
+        {
+            "id": "blk_stop",
+            "name": "螺丝刀安全停止",
+            "kind": "tool",
+            "has_pose": False,
+            "tool": "screwdriver",
+            "tool_action": "stop",
+        }
+    )
+    assert st_stop["skill"] == "screwdriver_stop"
+
+    bw_js = (
+        Path.home()
+        / "Desktop/robot_arm_dev/rm_screw_ws/src/rm_debug_ui/rm_debug_ui/static/blockly_workspace.js"
+    ).read_text(encoding="utf-8")
+    assert "B.Blocks.rm_screw_hole" in bw_js
+    assert "B.Blocks.rm_screwdriver_stop" in bw_js
+    assert "'screw_hole'" in bw_js
+
+    # Verify CLI expansion produces >= 3 waypoints (上方 -> 下探 -> 抬升) for a single screw_hole
+    with tempfile.TemporaryDirectory() as tmpdir:
+        store = YamlConfigStore(
+            workspace_src_dir=str(Path.home() / "Desktop/robot_arm_dev/rm_screw_ws/src"),
+            trajectories_root=tmpdir,
+        )
+        tdir = Path(tmpdir) / "one_hole_test"
+        tdir.mkdir(parents=True, exist_ok=True)
+        (tdir / "taught_waypoints.json").write_text(
+            json.dumps({"schema_version": 2, "steps": [st]}),
+            encoding="utf-8",
+        )
+        res = store.plan_trajectory_dir(str(tdir), tool_profile="screwdriver")
+        if res.get("planned") is False and "未找到 plan_waypoints_cli" in str(res.get("message", "")):
+            return
+        assert res["ok"] is True, res
+        pm = res.get("plan_metrics") or res.get("metrics") or res
+        assert pm.get("waypoint_count", 0) >= 3, res
+
+
+def test_blockly_events_disabled_during_load_and_single_hole_save_steps():
+    from rm_debug_ui.yaml_store import YamlConfigStore
+
+    bw_js = (
+        Path.home()
+        / "Desktop/robot_arm_dev/rm_screw_ws/src/rm_debug_ui/rm_debug_ui/static/blockly_workspace.js"
+    ).read_text(encoding="utf-8")
+    assert "function withEventsDisabled(fn)" in bw_js
+    assert "B.Events.disable()" in bw_js
+    assert "B.Events.enable()" in bw_js
+    assert bw_js.count("withEventsDisabled(") >= 7
+    assert "sameParent && sameInput" in bw_js
+    assert "POSE_SUMMARY" in bw_js and "TASK_NAME" in bw_js
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        store = YamlConfigStore(
+            workspace_src_dir=str(Path.home() / "Desktop/robot_arm_dev/rm_screw_ws/src"),
+            trajectories_root=tmpdir,
+        )
+        tdir = Path(tmpdir) / "one_hole_save_steps"
+        tdir.mkdir(parents=True, exist_ok=True)
+        step = {
+            "id": "blk_h1",
+            "name": "孔1",
+            "kind": "screw_hole",
+            "skill": "screw_hole",
+            "has_pose": True,
+            "joints_rad": [-0.03, 0.22, 1.35, 0.03, 1.57, -3.14],
+            "tool": "screwdriver",
+            "tool_action": "next",
+            "approach_offset_mm": 50.0,
+            "tool_params": {"approach_offset_mm": 50.0, "torque_timeout_s": 8.0, "stop_after": False},
+        }
+        res = store.save_trajectory_steps(str(tdir), [step], replan=True, tool_profile="screwdriver")
+        if res.get("planned") is False and "未找到 plan_waypoints_cli" in str(res.get("message", "")):
+            return
+        assert res["ok"] is True, res
+        assert res["planned"] is True, res
+        assert res["plan_stale"] is False, res
+        assert (res.get("plan_metrics") or {}).get("waypoint_count", 0) >= 3, res
+
+
+def test_tool_change_screwdriver_not_misclassified_as_screw_hole():
+    from rm_debug_ui.yaml_store import normalize_step_fields
+
+    for raw_skill in (None, "screw_hole"):
+        payload = {
+            "id": "st_tc_scr",
+            "name": "切换工具·螺丝刀",
+            "kind": "tool_change",
+            "task": "change_tool",
+            "tool": "screwdriver",
+            "tool_action": "mount_auto",
+            "has_pose": False,
+        }
+        if raw_skill is not None:
+            payload["skill"] = raw_skill
+        norm = normalize_step_fields(payload)
+        assert norm["skill"] == "tool_change", norm
+        assert "placeholder" not in norm
+        assert "torque_timeout_s" not in norm.get("tool_params", {})
+
+
+def test_emergency_stop_tool_gating_prevents_spurious_rs485_and_torque_feed():
+    from types import SimpleNamespace
+    from rm_debug_ui.ros_bridge import DebugUiRosBridge
+
+    def run_case(tool_state):
+        calls = []
+
+        class _Cli:
+            def service_is_ready(self):
+                return True
+
+        def _fake_call(_cli, req, timeout_s=0.8):
+            calls.append((req.target, req.action))
+            return SimpleNamespace(success=True, message="ok")
+
+        stub = SimpleNamespace(
+            _lock=threading.Lock(),
+            _tool_state=tool_state,
+            _teach={"drag_active": False, "control_mode": "idle"},
+            _cli_traj_rep=SimpleNamespace(service_is_ready=lambda: False),
+            _cli_tool=_Cli(),
+            process_manager=SimpleNamespace(statuses=lambda: {}),
+            _publish_stop_once=lambda: None,
+            _call_service_sync=_fake_call,
+            cleanup_module_cache=lambda _n: None,
+            log_event=lambda *_a, **_k: None,
+        )
+        res = DebugUiRosBridge.call_emergency_stop(stub)
+        return res, calls
+
+    # Case 1: empty_quicklink idle -> ZERO /tool_manager/control calls
+    res1, calls1 = run_case({
+        "active_tool_id": "empty_quicklink",
+        "state_valid": True,
+        "screwdriver_running": False,
+        "screwdriver_torque": False,
+    })
+    assert res1["ok"] is True and calls1 == [], (res1, calls1)
+
+    # Case 2: screwdriver running with torque reached -> ZERO calls + guard message
+    res2, calls2 = run_case({
+        "active_tool_id": "screwdriver",
+        "state_valid": True,
+        "screwdriver_running": True,
+        "screwdriver_torque": True,
+    })
+    assert res2["ok"] is True and calls2 == [] and "保持防误送钉" in res2["message"], (res2, calls2)
+
+    # Case 3: screwdriver running without torque -> ONLY screwdriver.stop
+    res3, calls3 = run_case({
+        "active_tool_id": "screwdriver",
+        "state_valid": True,
+        "screwdriver_running": True,
+        "screwdriver_torque": False,
+    })
+    assert res3["ok"] is True and calls3 == [("screwdriver", "stop")], (res3, calls3)
+
+    # Case 4: suction mounted & valid -> ONLY suction.stop
+    res4, calls4 = run_case({
+        "active_tool_id": "suction_evs01",
+        "state_valid": True,
+        "screwdriver_running": False,
+        "screwdriver_torque": False,
+    })
+    assert res4["ok"] is True and calls4 == [("suction", "stop")], (res4, calls4)
+
+
+def test_call_service_sync_handles_destroyable_and_shutdown_gracefully():
+    from types import SimpleNamespace
+    from rm_debug_ui.ros_bridge import DebugUiRosBridge
+
+    class _OkCli:
+        def wait_for_service(self, timeout_sec=0.5):
+            return True
+
+        def call_async(self, _req):
+            raise AssertionError("should not be called when shutting down")
+
+    class _DestroyWaitCli:
+        def wait_for_service(self, timeout_sec=0.5):
+            raise RuntimeError("cannot use Destroyable because destruction was requested")
+
+        def call_async(self, _req):
+            return None
+
+    class _DestroyCallCli:
+        def wait_for_service(self, timeout_sec=0.5):
+            return True
+
+        def call_async(self, _req):
+            raise RuntimeError("cannot use Destroyable because destruction was requested")
+
+    shut_evt = threading.Event()
+    shut_evt.set()
+    stub_shut = SimpleNamespace(_shutting_down=shut_evt)
+    assert DebugUiRosBridge._call_service_sync(stub_shut, _OkCli(), object(), timeout_s=0.5) is None
+
+    live_stub = SimpleNamespace(_shutting_down=threading.Event())
+    assert DebugUiRosBridge._call_service_sync(live_stub, _DestroyWaitCli(), object(), timeout_s=0.5) is None
+    assert DebugUiRosBridge._call_service_sync(live_stub, _DestroyCallCli(), object(), timeout_s=0.5) is None

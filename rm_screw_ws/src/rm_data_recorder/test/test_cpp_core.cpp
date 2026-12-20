@@ -170,6 +170,12 @@ TEST(GravityCompensatorTest, ArbitraryPoseExactCompensationAndUncalibratedNaN)
   for (double v : out) {
     EXPECT_TRUE(std::isnan(v));
   }
+
+  // Unknown profile MUST return false and preserve the prior active profile.
+  EXPECT_EQ(comp.active_profile_name(), "test_tool");
+  EXPECT_FALSE(comp.set_active_profile("nonexistent_tool", msg));
+  EXPECT_EQ(comp.active_profile_name(), "test_tool");
+  EXPECT_TRUE(comp.is_active_valid());
   std::remove(yaml_path.c_str());
 }
 
@@ -316,6 +322,151 @@ TEST(StateAggregatorTest, ExpectedPeriod100HzAndNearestSampleDecimation50Hz)
   ASSERT_TRUE(d_bad.has_value());
   EXPECT_NEAR(d_bad->sample_error_ms, 2.0, 0.05);
   EXPECT_TRUE(d_bad->timing_over_threshold);
+}
+
+TEST(StateAggregatorTest, OutOfOrderArrivalDoesNotSplitHealthyRound)
+{
+  AggregatorConfig cfg;
+  cfg.expected_driver_period_ms = 5.0;
+  cfg.robot_record_rate_hz = 0.0;
+  cfg.max_frame_span_ms = 2.0;
+  StateAggregator agg(cfg, nullptr);
+
+  const int64_t base_ns = 1000000000LL;
+  const int64_t step_ns = 20000LL;
+
+  // Deliberately send other topics BEFORE JointState in the same round.
+  rm_ros_interfaces::msg::Jointspeed spd;
+  spd.joint_speed = {90.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+  EXPECT_FALSE(agg.on_joint_speed(spd, base_ns).has_value());
+
+  rm_ros_interfaces::msg::Jointcurrent cur;
+  cur.joint_current = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f};
+  EXPECT_FALSE(agg.on_joint_current(cur, base_ns + step_ns).has_value());
+
+  rm_ros_interfaces::msg::Jointvoltage vol;
+  vol.joint_voltage = {48.0f, 48.0f, 48.0f, 48.0f, 48.0f, 48.0f};
+  EXPECT_FALSE(agg.on_joint_voltage(vol, base_ns + 2 * step_ns).has_value());
+
+  // JointState arrives mid-round with reordered names + extra gripper joint.
+  sensor_msgs::msg::JointState js;
+  js.name = {"gripper", "joint6", "joint5", "joint4", "joint3", "joint2", "joint1"};
+  js.position = {99.0, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1};
+  EXPECT_FALSE(agg.on_joint_states(js, base_ns + 3 * step_ns).has_value());
+
+  rm_ros_interfaces::msg::Jointtemperature tmp;
+  tmp.joint_temperature = {35.0f, 36.0f, 37.0f, 38.0f, 39.0f, 40.0f};
+  EXPECT_FALSE(agg.on_joint_temperature(tmp, base_ns + 4 * step_ns).has_value());
+
+  rm_ros_interfaces::msg::Jointenflag enf;
+  enf.joint_en_flag = {true, true, true, true, true, true};
+  EXPECT_FALSE(agg.on_joint_en_flag(enf, base_ns + 5 * step_ns).has_value());
+
+  rm_ros_interfaces::msg::Jointerrorcode err;
+  err.joint_error = {0, 0, 0, 0, 0, 0};
+  EXPECT_FALSE(agg.on_joint_error_code(err, base_ns + 6 * step_ns).has_value());
+
+  geometry_msgs::msg::Pose pose;
+  pose.position.x = 0.3;
+  pose.position.y = -0.1;
+  pose.position.z = 0.4;
+  pose.orientation.w = 1.0;
+  EXPECT_FALSE(agg.on_arm_position(pose, base_ns + 7 * step_ns).has_value());
+
+  rm_ros_interfaces::msg::Sixforce sf;
+  sf.force_fz = -5.0f;
+  EXPECT_FALSE(agg.on_six_force(sf, base_ns + 8 * step_ns).has_value());
+
+  rm_ros_interfaces::msg::Sixforce zf;
+  EXPECT_FALSE(agg.on_six_zero_force(zf, base_ns + 9 * step_ns).has_value());
+
+  std_msgs::msg::UInt16 coord;
+  coord.data = 2;
+  EXPECT_FALSE(agg.on_arm_coordinate(coord, base_ns + 10 * step_ns).has_value());
+
+  rm_ros_interfaces::msg::Armcurrentstatus st;
+  st.arm_current_status = 3;
+  auto out = agg.on_arm_current_status(st, base_ns + 11 * step_ns);
+  ASSERT_TRUE(out.has_value());
+  EXPECT_EQ(agg.partial_flush_count(), 0u);
+  EXPECT_FALSE(out->timing_over_threshold);
+  EXPECT_TRUE(out->joint_positions_valid);
+  EXPECT_DOUBLE_EQ(out->joint_positions[0], 0.1);
+  EXPECT_DOUBLE_EQ(out->joint_positions[5], 0.6);
+
+  // Duplicate slot arrival starts a new round by flushing the prior incomplete frame once.
+  EXPECT_FALSE(agg.on_joint_speed(spd, base_ns + 5000000LL).has_value());
+  auto flushed = agg.on_joint_speed(spd, base_ns + 10000000LL);
+  ASSERT_TRUE(flushed.has_value());
+  EXPECT_EQ(agg.partial_flush_count(), 1u);
+  EXPECT_TRUE(flushed->timing_over_threshold);
+}
+
+TEST(StateAggregatorTest, MonotonicClockImmuneToNtpJumpAndDecimationNoBurst)
+{
+  AggregatorConfig cfg;
+  cfg.expected_driver_period_ms = 5.0;
+  cfg.robot_record_rate_hz = 50.0;  // 20ms period
+  cfg.max_sample_error_ms = 1.5;
+  StateAggregator agg(cfg, nullptr);
+
+  auto send_round_dual = [&](int64_t ros_ns, int64_t mono_ns) {
+    sensor_msgs::msg::JointState js;
+    js.name = {"joint1", "joint2", "joint3", "joint4", "joint5", "joint6"};
+    js.position = {0.1, 0.2, 0.3, 0.4, 0.5, 0.6};
+    agg.on_joint_states(js, ros_ns, mono_ns);
+    rm_ros_interfaces::msg::Jointspeed spd;
+    spd.joint_speed = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    agg.on_joint_speed(spd, ros_ns, mono_ns + 10000LL);
+    rm_ros_interfaces::msg::Jointcurrent cur;
+    cur.joint_current = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    agg.on_joint_current(cur, ros_ns, mono_ns + 20000LL);
+    rm_ros_interfaces::msg::Jointvoltage vol;
+    vol.joint_voltage = {48.0f, 48.0f, 48.0f, 48.0f, 48.0f, 48.0f};
+    agg.on_joint_voltage(vol, ros_ns, mono_ns + 30000LL);
+    rm_ros_interfaces::msg::Jointtemperature tmp;
+    tmp.joint_temperature = {30.0f, 30.0f, 30.0f, 30.0f, 30.0f, 30.0f};
+    agg.on_joint_temperature(tmp, ros_ns, mono_ns + 40000LL);
+    rm_ros_interfaces::msg::Jointenflag enf;
+    enf.joint_en_flag = {true, true, true, true, true, true};
+    agg.on_joint_en_flag(enf, ros_ns, mono_ns + 50000LL);
+    rm_ros_interfaces::msg::Jointerrorcode err;
+    err.joint_error = {0, 0, 0, 0, 0, 0};
+    agg.on_joint_error_code(err, ros_ns, mono_ns + 60000LL);
+    geometry_msgs::msg::Pose pose;
+    pose.orientation.w = 1.0;
+    agg.on_arm_position(pose, ros_ns, mono_ns + 70000LL);
+    rm_ros_interfaces::msg::Sixforce sf;
+    agg.on_six_force(sf, ros_ns, mono_ns + 80000LL);
+    rm_ros_interfaces::msg::Sixforce zf;
+    agg.on_six_zero_force(zf, ros_ns, mono_ns + 90000LL);
+    std_msgs::msg::UInt16 coord;
+    coord.data = 2;
+    agg.on_arm_coordinate(coord, ros_ns, mono_ns + 100000LL);
+    rm_ros_interfaces::msg::Armcurrentstatus st;
+    st.arm_current_status = 1;
+    return agg.on_arm_current_status(st, ros_ns, mono_ns + 110000LL);
+  };
+
+  // Frame 0 at mono=1000ms, ros=5000ms
+  auto f0 = send_round_dual(5000000000LL, 1000000000LL);
+  ASSERT_TRUE(f0.has_value());
+
+  // NTP jumps wall clock BACK by 2 seconds (ros=3020ms), while mono advances cleanly by 20ms.
+  auto f1 = send_round_dual(3020000000LL, 1020000000LL);
+  ASSERT_TRUE(f1.has_value());
+  EXPECT_FALSE(f1->timing_over_threshold);
+  EXPECT_NEAR(f1->period_jitter_ms, 0.0, 0.2);
+  const int64_t s0 = static_cast<int64_t>(f0->header.stamp.sec) * 1000000000LL + f0->header.stamp.nanosec;
+  const int64_t s1 = static_cast<int64_t>(f1->header.stamp.sec) * 1000000000LL + f1->header.stamp.nanosec;
+  EXPECT_GT(s1, s0);
+
+  // Late frame misses >1 period (target was 1040ms, arrives at 1062ms). Must emit once and NOT burst at 1067ms.
+  auto f2 = send_round_dual(3062000000LL, 1062000000LL);
+  ASSERT_TRUE(f2.has_value());
+  EXPECT_TRUE(f2->timing_over_threshold);
+  auto f_no_burst = send_round_dual(3067000000LL, 1067000000LL);
+  EXPECT_FALSE(f_no_burst.has_value());
 }
 
 int main(int argc, char ** argv)

@@ -172,18 +172,28 @@ def main() -> int:
                     action="play", trajectory_dir=fin2.trajectory_dir, speed_scale=1.0))
                 assert rep.success, rep.message
 
-                expected_ticks = int(re.search(r"\((\d+) ticks\)", rep.message).group(1))
-                deadline = time.monotonic() + 8.0
+                m_ticks = re.search(r"\((\d+) ticks\)", rep.message)
+                expected_ticks = int(m_ticks.group(1)) if m_ticks else None
+                deadline = time.monotonic() + 12.0
+                last_len = -1
+                idle_since = None
                 while time.monotonic() < deadline:
                     rclpy.spin_once(node, timeout_sec=0.02)
-                    if len(node.movej_cmds) >= expected_ticks:
-                        break
+                    if expected_ticks is not None:
+                        if len(node.movej_cmds) >= expected_ticks:
+                            break
+                    else:
+                        if len(node.movej_cmds) != last_len:
+                            last_len = len(node.movej_cmds)
+                            idle_since = time.monotonic()
+                        elif last_len > 10 and idle_since is not None and (time.monotonic() - idle_since) > 0.6:
+                            break
                 time.sleep(0.05)
                 rclpy.spin_once(node, timeout_sec=0.02)
                 final_err = max(abs(node.q[j] - q_end2[j]) for j in range(6))
                 assert final_err < 0.002, f"Replay final_err={final_err}"
 
-                # Test emergency stop mid-replay
+                # Test graceful stop mid-replay (must NOT publish /rm_driver/move_stop_cmd)
                 node.publish_js([0.0, 0.2, 1.1, 0.0, 1.6, 0.0])
                 rclpy.spin_once(node, timeout_sec=0.02)
                 rep2 = node.call_srv(node.rep_cli, TrajectoryReplayControl.Request(
@@ -192,7 +202,15 @@ def main() -> int:
                 time.sleep(0.1)
                 rclpy.spin_once(node, timeout_sec=0.02)
                 stop_r = node.call_srv(node.rep_cli, TrajectoryReplayControl.Request(action="stop"))
-                assert stop_r.success and node.stop_cmds >= 1
+                assert stop_r.success and node.stop_cmds == 0, (
+                    f"Graceful stop unexpectedly sent move_stop_cmd: {node.stop_cmds}"
+                )
+
+                # Test explicit estop (MUST publish /rm_driver/move_stop_cmd)
+                estop_r = node.call_srv(node.rep_cli, TrajectoryReplayControl.Request(action="estop"))
+                time.sleep(0.05)
+                rclpy.spin_once(node, timeout_sec=0.02)
+                assert estop_r.success and node.stop_cmds >= 1, "estop failed to send move_stop_cmd"
 
                 print(
                     f"TRAJECTORY INTEG PASS: s1_0cp={rel1} (2 wps), s2_1cp={rel2} "

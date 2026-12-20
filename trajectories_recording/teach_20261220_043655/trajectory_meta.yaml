@@ -1,0 +1,19 @@
+session_name: teach_20261220_043655
+trajectory_dir: /home/dong/Desktop/robot_arm_dev/trajectories_recording/teach_20261220_043655
+planner: ruckig_scurve_safe
+created_at_iso: 2026-12-20T04:44:49+08:00
+dt_s: 0.02
+waypoint_count: 20
+duration_sec: 23.502931336217443
+num_samples: 1187
+all_axes_time_synced: true
+final_pos_err_rad: 8.8817841970012523e-16
+max_checkpoint_err_rad: 8.8817841970012523e-16
+max_linear_lateral_err_mm: 0
+max_linear_rot_err_deg: 0
+min_arm_and_tool_z_m: 0.265201546626333
+auto_arch_replans: 0
+linear_time_scales: 0
+max_abs_vel: [1, 0.83674181810668447, 0.94643499421789534, 1.0554043174899701, 1.1846549128751089, 0.75447900077520602]
+max_abs_acc: [2, 2, 2, 3, 3, 3]
+max_abs_jerk: [8.0000000000000284, 8.0000000000000071, 8.0000000000000071, 12.000000000000021, 12.000000000000021, 12.000000000000011]

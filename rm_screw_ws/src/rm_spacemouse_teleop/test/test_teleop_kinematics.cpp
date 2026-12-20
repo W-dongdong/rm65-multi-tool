@@ -338,6 +338,171 @@ TEST(TeleopKinematicsTest, JointLimitUniformScaleZeroDrift)
   EXPECT_LT(post_hit_drift_mm, 0.2);
 }
 
+TEST(TeleopKinematicsTest, TcpOffsetChangeRebuildsKdlChainAndResetsLocks)
+{
+  KinematicsConfig cfg;
+  cfg.tcp_offset_xyz = {0.0, 0.0, 0.0};
+  TeleopKinematics kin(cfg);
+  std::string err;
+  ASSERT_TRUE(kin.load_urdf_file(get_rm65_urdf(), err)) << err;
+
+  Eigen::Matrix<double, 6, 1> q;
+  q << 0.0, 0.3, 1.2, 0.0, 1.64, 0.0;
+
+  Eigen::Vector3d p_flange;
+  Eigen::Matrix3d R_flange;
+  ASSERT_TRUE(kin.compute_fk(q, p_flange, R_flange));
+
+  // Engage position lock at flange pose
+  Eigen::Matrix<double, 6, 1> zero_twist = Eigen::Matrix<double, 6, 1>::Zero();
+  (void)kin.compute_movej_step(q, zero_twist, 0.02);
+
+  // Hot-update TCP offset to measured gripper_90d (0.318m)
+  cfg.tcp_offset_xyz = {0.0, 0.0, 0.318};
+  kin.set_config(cfg);
+
+  Eigen::Vector3d p_tcp;
+  Eigen::Matrix3d R_tcp;
+  ASSERT_TRUE(kin.compute_fk(q, p_tcp, R_tcp));
+  const Eigen::Vector3d expected = p_flange + R_flange * Eigen::Vector3d(0.0, 0.0, 0.318);
+  EXPECT_NEAR((p_tcp - expected).norm(), 0.0, 1e-6);
+
+  // If lock had not been reset, zero-twist step would command velocity toward old p_flange!
+  StepDiagnostics d_after = kin.compute_movej_step(q, zero_twist, 0.02);
+  EXPECT_NEAR(d_after.v_cmd.head<3>().norm(), 0.0, 1e-6);
+  EXPECT_NEAR((d_after.p_cur - expected).norm(), 0.0, 1e-6);
+
+  // Resetting back to zero returns exact flange pose
+  cfg.tcp_offset_xyz = {0.0, 0.0, 0.0};
+  kin.set_config(cfg);
+  Eigen::Vector3d p_back;
+  Eigen::Matrix3d R_back;
+  ASSERT_TRUE(kin.compute_fk(q, p_back, R_back));
+  EXPECT_NEAR((p_back - p_flange).norm(), 0.0, 1e-6);
+}
+
+TEST(TeleopKinematicsTest, MinZBelowLimitDoesNotJumpUpwardMoveJAndMoveP)
+{
+  KinematicsConfig cfg;
+  cfg.control_frame = "base";
+  TeleopKinematics kin(cfg);
+  std::string err;
+  ASSERT_TRUE(kin.load_urdf_file(get_rm65_urdf(), err)) << err;
+
+  Eigen::Matrix<double, 6, 1> q;
+  q << 0.0, 0.3, 1.2, 0.0, 1.64, 0.0;
+  Eigen::Vector3d p0;
+  Eigen::Matrix3d R0;
+  ASSERT_TRUE(kin.compute_fk(q, p0, R0));
+
+  // Place min_z_m 0.15m ABOVE current Z to simulate starting below limit
+  cfg.min_z_m = p0.z() + 0.15;
+  kin.set_config(cfg);
+
+  // movej zero twist: must lock at p0.z(), NOT command upward velocity
+  StepDiagnostics dj_zero = kin.compute_movej_step(q, Eigen::Matrix<double, 6, 1>::Zero(), 0.02);
+  EXPECT_NEAR(dj_zero.v_cmd.z(), 0.0, 1e-6);
+  EXPECT_NEAR(dj_zero.p_next.z(), p0.z(), 1e-5);
+
+  // movej downward twist: must block vz < 0 and flag z_limit_hit
+  Eigen::Matrix<double, 6, 1> down_twist;
+  down_twist << 0.0, 0.0, -0.05, 0.0, 0.0, 0.0;
+  StepDiagnostics dj_down = kin.compute_movej_step(q, down_twist, 0.02);
+  EXPECT_TRUE(dj_down.z_limit_hit);
+  EXPECT_NEAR(dj_down.v_cmd.z(), 0.0, 1e-6);
+  EXPECT_NEAR(dj_down.p_next.z(), p0.z(), 1e-5);
+
+  // movej upward twist: allowed to lift smoothly out
+  Eigen::Matrix<double, 6, 1> up_twist;
+  up_twist << 0.0, 0.0, 0.05, 0.0, 0.0, 0.0;
+  StepDiagnostics dj_up = kin.compute_movej_step(q, up_twist, 0.02);
+  EXPECT_GT(dj_up.p_next.z(), p0.z() + 0.0005);
+
+  // movep zero twist: must NOT jump upward to min_z_m
+  const Eigen::Quaterniond q0(R0);
+  StepDiagnostics dp_zero =
+    kin.compute_movep_step(p0, q0, p0, q0, false, Eigen::Matrix<double, 6, 1>::Zero(), 0.02);
+  EXPECT_NEAR(dp_zero.p_next.z(), p0.z(), 1e-6);
+
+  // movep downward twist: must block downward motion and stay at p0.z()
+  StepDiagnostics dp_down =
+    kin.compute_movep_step(p0, q0, p0, q0, true, down_twist, 0.02);
+  EXPECT_TRUE(dp_down.z_limit_hit);
+  EXPECT_NEAR(dp_down.p_next.z(), p0.z(), 1e-6);
+
+  // movep upward twist: allowed to lift smoothly out by ~1mm
+  StepDiagnostics dp_up =
+    kin.compute_movep_step(p0, q0, p0, q0, true, up_twist, 0.02);
+  EXPECT_NEAR(dp_up.p_next.z() - p0.z(), 0.001, 1e-6);
+}
+
+TEST(TeleopKinematicsTest, ControlFrameSwitchResetsLocks)
+{
+  KinematicsConfig cfg;
+  cfg.control_frame = "base";
+  cfg.min_z_m = -0.5;
+  TeleopKinematics kin(cfg);
+  std::string err;
+  ASSERT_TRUE(kin.load_urdf_file(get_rm65_urdf(), err)) << err;
+
+  Eigen::Matrix<double, 6, 1> q1;
+  q1 << 0.0, 0.3, 1.2, 0.0, 1.64, 0.0;
+  (void)kin.compute_movej_step(q1, Eigen::Matrix<double, 6, 1>::Zero(), 0.02);
+
+  // Switch to tool frame while jumping to a different pose q2: locks must reset cleanly
+  cfg.control_frame = "tool";
+  kin.set_config(cfg);
+
+  Eigen::Matrix<double, 6, 1> q2;
+  q2 << 0.4, 0.1, 1.0, 0.2, 1.3, 0.1;
+  StepDiagnostics d_tool = kin.compute_movej_step(q2, Eigen::Matrix<double, 6, 1>::Zero(), 0.02);
+  EXPECT_NEAR(d_tool.v_cmd.head<3>().norm(), 0.0, 1e-6);
+  EXPECT_NEAR(d_tool.v_cmd.tail<3>().norm(), 0.0, 1e-6);
+}
+
+TEST(TeleopKinematicsTest, SingularityGuardAllowsDlsEscapeMotion)
+{
+  KinematicsConfig cfg;
+  cfg.control_frame = "base";
+  cfg.min_z_m = -0.5;
+  cfg.sigma_stop = 0.02;
+  cfg.sigma_warn = 0.06;
+  TeleopKinematics kin(cfg);
+  std::string err;
+  ASSERT_TRUE(kin.load_urdf_file(get_rm65_urdf(), err)) << err;
+
+  // Near wrist singularity (joint5 very close to 0 -> J4 and J6 align)
+  Eigen::Matrix<double, 6, 1> q_sing;
+  q_sing << 0.0, 0.35, 1.0, 0.0, 0.01, 0.0;
+  Eigen::Matrix<double, 6, 6> J_sing;
+  ASSERT_TRUE(kin.compute_jacobian(q_sing, J_sing));
+  const double sigma0 = Eigen::JacobiSVD<Eigen::Matrix<double, 6, 6>>(J_sing).singularValues()(5);
+  ASSERT_LE(sigma0, cfg.sigma_stop);
+
+  // Test multiple Cartesian/angular commands and verify at least one escape command moves
+  // (increases sigma_min) instead of freezing permanently.
+  bool escaped = false;
+  for (int axis = 0; axis < 6 && !escaped; ++axis) {
+    for (double sgn : {-1.0, 1.0}) {
+      kin.reset_locks();
+      Eigen::Matrix<double, 6, 1> twist = Eigen::Matrix<double, 6, 1>::Zero();
+      twist(axis) = (axis < 3) ? (sgn * 0.08) : (sgn * 0.35);
+      StepDiagnostics d = kin.compute_movej_step(q_sing, twist, 0.02);
+      EXPECT_TRUE(d.singularity_hit);
+      if (d.scale_sing > 0.0 && d.dq_final.norm() > 1e-6) {
+        Eigen::Matrix<double, 6, 6> J_after;
+        ASSERT_TRUE(kin.compute_jacobian(d.q_next, J_after));
+        const double sigma_after =
+          Eigen::JacobiSVD<Eigen::Matrix<double, 6, 6>>(J_after).singularValues()(5);
+        EXPECT_GT(sigma_after, sigma0);
+        escaped = true;
+        break;
+      }
+    }
+  }
+  EXPECT_TRUE(escaped);
+}
+
 TEST(SpaceMouseShaperTest, DeadzoneAsymmetricFilterAndClamp)
 {
   ShaperConfig scfg;

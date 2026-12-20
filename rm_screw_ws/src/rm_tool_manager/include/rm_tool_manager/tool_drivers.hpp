@@ -63,6 +63,8 @@ private:
 
 struct SuctionState
 {
+  static constexpr int32_t kVolWarningBit = 0x0040;
+
   bool online{false};
   bool activated{false};
   bool regulating{false};
@@ -72,7 +74,11 @@ struct SuctionState
   double vacuum_kpa{std::numeric_limits<double>::quiet_NaN()};
   int32_t fault_code{0};
   uint8_t temperature_c{0};
+  uint16_t raw_status_reg{0};
   std::string state_name{"OFFLINE"};
+
+  int32_t fatal_fault_code() const { return fault_code & ~kVolWarningBit; }
+  bool has_fatal_fault() const { return fatal_fault_code() != 0; }
 };
 
 class JodellEvs01Driver
@@ -92,6 +98,9 @@ public:
   void mark_offline();
 
 private:
+  DriverResult activate_with_settle(
+    int settle_timeout_ms, bool allow_fc16_fallback, const char * context);
+
   std::shared_ptr<ModbusRtuBus> bus_;
   SuctionConfig cfg_;
   SuctionState state_;
@@ -138,11 +147,22 @@ public:
     bool wait_done = true);
   DriverResult poll_status();
 
+  // Helper used by ToolManagerNode when polling while releasing manager_mutex_.
+  bool is_motion_settled(
+    bool is_grasp_mode,
+    bool & saw_motion,
+    double & stable_ref_mm,
+    std::chrono::steady_clock::time_point & stable_since) const;
+  DriverResult evaluate_grasp_result(
+    int force_pct, double target_close_mm = -1.0, double empty_margin_mm = -1.0);
+  double pre_cmd_pos_mm() const { return pre_cmd_pos_mm_; }
+  double last_target_mm() const { return last_target_mm_; }
+  bool is_ctag2f90d_0400() const { return cfg_.feedback_mode == "ctag2f90d_0400"; }
+
   GripperState state() const { return state_; }
   void mark_offline();
 
 private:
-  bool is_ctag2f90d_0400() const { return cfg_.feedback_mode == "ctag2f90d_0400"; }
   DriverResult write_target_position(double target_mm);
   DriverResult wait_until_settled(bool is_grasp_mode);
   DriverResult poll_status_0400();
@@ -153,6 +173,7 @@ private:
   GripperState state_;
   bool last_cmd_was_grasp_{false};
   double last_target_mm_{0.0};
+  double pre_cmd_pos_mm_{std::numeric_limits<double>::quiet_NaN()};
 };
 
 struct ScrewdriverState
@@ -163,6 +184,7 @@ struct ScrewdriverState
   bool reverse{false};
   bool relay_on{false};
   bool torque_reached{false};
+  int32_t fault_code{0};
   double elapsed_s{0.0};
   double target_duration_s{0.0};
   std::string state_name{"OFFLINE"};
@@ -212,6 +234,7 @@ private:
   std::shared_ptr<ModbusRtuBus> bus_;
   ScrewdriverConfig cfg_;
   ScrewdriverState state_;
+  bool has_run_start_{false};
   std::chrono::steady_clock::time_point run_start_;
 };
 

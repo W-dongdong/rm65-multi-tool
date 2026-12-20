@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <initializer_list>
 #include <thread>
 
@@ -65,47 +66,84 @@ DriverResult QuickLinkL2Driver::poll_status()
     }
   }
 
-  std::vector<uint8_t> lock_bit;
-  const auto r1 = bus_->read_coils(cfg_.slave_id, cfg_.coil_lock, 1, lock_bit);
-  if (!r1.ok || lock_bit.empty()) {
-    state_.online = false;
-    return DriverResult::failure("QuickLink read lock coil failed: " + r1.detail);
-  }
-
-  std::vector<uint8_t> power_bit;
-  const auto r2 = bus_->read_coils(cfg_.slave_id, cfg_.coil_power, 1, power_bit);
-  if (!r2.ok || power_bit.empty()) {
-    state_.online = false;
-    return DriverResult::failure("QuickLink read power coil failed: " + r2.detail);
-  }
-
-  const bool coil_locked = (lock_bit[0] != 0);
-  state_.power_on = (power_bit[0] != 0);
-
-  uint16_t temp = 0;
-  const auto r3 = bus_->read_holding_register(cfg_.slave_id, cfg_.reg_temp, temp);
-  if (r3.ok) {
-    state_.temperature_c = temp;
-  }
-
-  if (state_.is_v1_1) {
-    uint16_t err_reg = 0;
-    const auto r4 = bus_->read_holding_register(cfg_.slave_id, cfg_.reg_error_v1_1, err_reg);
-    if (!r4.ok) {
+  // Frame 1: read lock + power coils together when contiguous (default 0x0000, count 2).
+  bool coil_locked = false;
+  bool coil_power = false;
+  if (cfg_.coil_power == static_cast<uint16_t>(cfg_.coil_lock + 1)) {
+    std::vector<uint8_t> coils;
+    const auto rc = bus_->read_coils(cfg_.slave_id, cfg_.coil_lock, 2, coils);
+    if (!rc.ok || coils.size() < 2) {
       state_.online = false;
-      return DriverResult::failure("QuickLink V1.1 read error reg failed: " + r4.detail);
+      return DriverResult::failure("QuickLink read lock/power coils failed: " + rc.detail);
     }
-    state_.error_code = static_cast<int32_t>(err_reg);
-
-    uint16_t detail_reg = 0;
-    const auto r5 = bus_->read_holding_register(cfg_.slave_id, cfg_.reg_lock_detail_v1_1, detail_reg);
-    if (!r5.ok) {
-      state_.online = false;
-      return DriverResult::failure("QuickLink V1.1 read lock_detail failed: " + r5.detail);
-    }
-    state_.lock_detail = detail_reg;
-    state_.locked = coil_locked && (detail_reg == 1);
+    coil_locked = (coils[0] != 0);
+    coil_power = (coils[1] != 0);
   } else {
+    std::vector<uint8_t> lock_bit;
+    const auto r1 = bus_->read_coils(cfg_.slave_id, cfg_.coil_lock, 1, lock_bit);
+    if (!r1.ok || lock_bit.empty()) {
+      state_.online = false;
+      return DriverResult::failure("QuickLink read lock coil failed: " + r1.detail);
+    }
+    std::vector<uint8_t> power_bit;
+    const auto r2 = bus_->read_coils(cfg_.slave_id, cfg_.coil_power, 1, power_bit);
+    if (!r2.ok || power_bit.empty()) {
+      state_.online = false;
+      return DriverResult::failure("QuickLink read power coil failed: " + r2.detail);
+    }
+    coil_locked = (lock_bit[0] != 0);
+    coil_power = (power_bit[0] != 0);
+  }
+
+  // Frame 2: read holding registers in a single frame (0x0000..0x0005 on V1.1).
+  if (state_.is_v1_1) {
+    const uint16_t min_reg =
+      std::min({cfg_.reg_temp, cfg_.reg_error_v1_1, cfg_.reg_lock_detail_v1_1});
+    const uint16_t max_reg =
+      std::max({cfg_.reg_temp, cfg_.reg_error_v1_1, cfg_.reg_lock_detail_v1_1});
+    const uint16_t span = static_cast<uint16_t>(max_reg - min_reg + 1);
+
+    if (span <= 12) {
+      std::vector<uint16_t> regs;
+      const auto rh = bus_->read_holding_registers(cfg_.slave_id, min_reg, span, regs);
+      if (!rh.ok || regs.size() < span) {
+        state_.online = false;
+        return DriverResult::failure("QuickLink V1.1 read status block failed: " + rh.detail);
+      }
+      state_.temperature_c = regs[cfg_.reg_temp - min_reg];
+      state_.error_code = static_cast<int32_t>(regs[cfg_.reg_error_v1_1 - min_reg]);
+      state_.lock_detail = regs[cfg_.reg_lock_detail_v1_1 - min_reg];
+    } else {
+      uint16_t temp = 0;
+      uint16_t err_reg = 0;
+      uint16_t detail_reg = 0;
+      const auto r3 = bus_->read_holding_register(cfg_.slave_id, cfg_.reg_temp, temp);
+      if (r3.ok) {
+        state_.temperature_c = temp;
+      }
+      const auto r4 = bus_->read_holding_register(cfg_.slave_id, cfg_.reg_error_v1_1, err_reg);
+      if (!r4.ok) {
+        state_.online = false;
+        return DriverResult::failure("QuickLink V1.1 read error reg failed: " + r4.detail);
+      }
+      const auto r5 =
+        bus_->read_holding_register(cfg_.slave_id, cfg_.reg_lock_detail_v1_1, detail_reg);
+      if (!r5.ok) {
+        state_.online = false;
+        return DriverResult::failure("QuickLink V1.1 read lock_detail failed: " + r5.detail);
+      }
+      state_.error_code = static_cast<int32_t>(err_reg);
+      state_.lock_detail = detail_reg;
+    }
+    state_.power_on = coil_power;
+    state_.locked = coil_locked && (state_.lock_detail == 1);
+  } else {
+    uint16_t temp = 0;
+    const auto r3 = bus_->read_holding_register(cfg_.slave_id, cfg_.reg_temp, temp);
+    if (r3.ok) {
+      state_.temperature_c = temp;
+    }
+    state_.power_on = coil_power;
     state_.error_code = 0;
     state_.lock_detail = coil_locked ? 1 : 0;
     state_.locked = coil_locked;
@@ -239,54 +277,109 @@ void JodellEvs01Driver::mark_offline()
   state_.vacuum_kpa = kNaN;
   state_.fault_code = 0;
   state_.temperature_c = 0;
+  state_.raw_status_reg = 0;
   state_.state_name = "OFFLINE";
+}
+
+DriverResult JodellEvs01Driver::activate_with_settle(
+  int settle_timeout_ms, bool allow_fc16_fallback, const char * context)
+{
+  // Ensure Modbus-RTU control mode (0x03ED = 0) before activation.
+  const auto m_res = bus_->write_multiple_registers(cfg_.slave_id, cfg_.reg_mode, {0x0000});
+  if (!m_res.ok) {
+    return DriverResult::failure(
+      std::string("EVS01 ") + context + " set Modbus mode (0x03ED) failed: " + m_res.detail);
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(40));
+
+  // Per EVS08 Manual V1.1 §6.2.1 / §7.1 / §7.2: mandatory rACT=0 -> rACT=1 rising edge
+  // stops and clears latched power-on / commOverTim / voltage faults before enabling.
+  const auto clr_res = bus_->write_multiple_registers(cfg_.slave_id, cfg_.reg_ctrl, {0x0000});
+  if (!clr_res.ok) {
+    return DriverResult::failure(
+      std::string("EVS01 ") + context + " clear (rACT=0) failed: " + clr_res.detail);
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(60));
+
+  const auto e_res = bus_->write_multiple_registers(cfg_.slave_id, cfg_.reg_ctrl, {0x0001});
+  if (!e_res.ok) {
+    return DriverResult::failure(
+      std::string("EVS01 ") + context + " enable (rACT=1) failed: " + e_res.detail);
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(60));
+
+  const auto start = std::chrono::steady_clock::now();
+  const auto deadline = start + std::chrono::milliseconds(std::max(120, settle_timeout_ms));
+  bool tried_fc16_fallback = false;
+  DriverResult last_st = DriverResult::success();
+
+  while (true) {
+    last_st = poll_status();
+    if (last_st.ok && state_.activated) {
+      return DriverResult::success(
+        std::string("EVS01 enabled (rACT=1") + (tried_fc16_fallback ? ", FC16)" : ")"));
+    }
+
+    const auto now = std::chrono::steady_clock::now();
+    if (now >= deadline) {
+      break;
+    }
+
+    const auto elapsed_ms =
+      std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count();
+    if (allow_fc16_fallback && !tried_fc16_fallback && elapsed_ms >= 450) {
+      tried_fc16_fallback = true;
+      // On Gen-3 rm_driver, num=1 emits FC06 while num=2 emits FC16 (10H), matching the
+      // official Jodell manual & Python SDK. Keep rGTO=0 so the pump stays OFF.
+      const int tgt = std::clamp(cfg_.default_target_vacuum_pct, 1, cfg_.max_vacuum_pct);
+      const uint16_t reg_adv1 = static_cast<uint16_t>((100 - tgt) << 8);
+      const auto fb0 =
+        bus_->write_multiple_registers(cfg_.slave_id, cfg_.reg_ctrl, {0x0000, reg_adv1});
+      if (!fb0.ok) {
+        return DriverResult::failure(
+          std::string("EVS01 ") + context + " FC16 fallback (rACT=0) failed: " + fb0.detail);
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(60));
+      const auto fb1 =
+        bus_->write_multiple_registers(cfg_.slave_id, cfg_.reg_ctrl, {0x0001, reg_adv1});
+      if (!fb1.ok) {
+        return DriverResult::failure(
+          std::string("EVS01 ") + context + " FC16 fallback (rACT=1) failed: " + fb1.detail);
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(60));
+      continue;
+    }
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(60));
+  }
+
+  if (!last_st.ok) {
+    return last_st;
+  }
+  char diag[128];
+  std::snprintf(
+    diag, sizeof(diag),
+    "raw_status=0x%04X, fault_code=0x%04X, g_sta=%u, g_obj=%u",
+    static_cast<unsigned>(state_.raw_status_reg),
+    static_cast<unsigned>(state_.fault_code & 0xFFFF),
+    static_cast<unsigned>(state_.g_sta),
+    static_cast<unsigned>(state_.g_obj));
+  return DriverResult::failure(
+    std::string("EVS01 did not report gACT=1 after ") + context + " (" + diag + ")");
 }
 
 DriverResult JodellEvs01Driver::initialize_after_power_on()
 {
-  // Per EVS manual & EvsClawControl_01: ensure Modbus mode (0x03ED = 0), then re-send rACT=1 (0x03E8 = 1)
-  const auto m_res = bus_->write_multiple_registers(cfg_.slave_id, cfg_.reg_mode, {0x0000});
-  if (!m_res.ok) {
-    return DriverResult::failure("EVS01 set Modbus mode (0x03ED) failed: " + m_res.detail);
-  }
-  const auto e_res = bus_->write_multiple_registers(cfg_.slave_id, cfg_.reg_ctrl, {0x0001});
-  if (!e_res.ok) {
-    return DriverResult::failure("EVS01 enable (rACT=1) failed: " + e_res.detail);
-  }
-  const auto st = poll_status();
-  if (!st.ok) {
-    return st;
-  }
-  if (!state_.activated) {
-    return DriverResult::failure("EVS01 did not report gACT=1 after enable");
-  }
-  return DriverResult::success("EVS01 enabled (rACT=1)");
+  return activate_with_settle(1200, true, "enable");
 }
 
 DriverResult JodellEvs01Driver::clear_fault()
 {
-  // Per EVS08 manual V1.1 §6.2.1: rACT=0 stops and clears all latched faults, then re-enable.
-  const auto clr_res = bus_->write_multiple_registers(cfg_.slave_id, cfg_.reg_ctrl, {0x0000});
-  if (!clr_res.ok) {
-    return DriverResult::failure("EVS01 clear_fault (rACT=0) failed: " + clr_res.detail);
+  const auto act = activate_with_settle(600, true, "clear_fault");
+  if (!act.ok) {
+    return act;
   }
-  std::this_thread::sleep_for(std::chrono::milliseconds(60));
-  const auto m_res = bus_->write_multiple_registers(cfg_.slave_id, cfg_.reg_mode, {0x0000});
-  if (!m_res.ok) {
-    return DriverResult::failure("EVS01 clear_fault set Modbus mode failed: " + m_res.detail);
-  }
-  const auto e_res = bus_->write_multiple_registers(cfg_.slave_id, cfg_.reg_ctrl, {0x0001});
-  if (!e_res.ok) {
-    return DriverResult::failure("EVS01 clear_fault re-enable (rACT=1) failed: " + e_res.detail);
-  }
-  const auto st = poll_status();
-  if (!st.ok) {
-    return st;
-  }
-  if (!state_.activated) {
-    return DriverResult::failure("EVS01 did not report gACT=1 after clear_fault");
-  }
-  if (state_.fault_code != 0) {
+  if (state_.has_fatal_fault()) {
     return DriverResult::failure(
       "EVS01 fault remains after clear_fault (fault_code=" + std::to_string(state_.fault_code) + ")");
   }
@@ -296,7 +389,12 @@ DriverResult JodellEvs01Driver::clear_fault()
 DriverResult JodellEvs01Driver::suck(
   int target_vacuum_pct, int min_vacuum_pct, int timeout_100ms, bool wait_done)
 {
-  if (state_.fault_code != 0) {
+  // Poll fresh fault state before commanding suction.
+  const auto pre_st = poll_status();
+  if (!pre_st.ok) {
+    return pre_st;
+  }
+  if (state_.has_fatal_fault()) {
     const auto clr = clear_fault();
     if (!clr.ok) {
       return clr;
@@ -307,7 +405,7 @@ DriverResult JodellEvs01Driver::suck(
     target_vacuum_pct > 0 ? target_vacuum_pct : cfg_.default_target_vacuum_pct,
     1, cfg_.max_vacuum_pct);
   const int min_pct = std::clamp(
-    min_vacuum_pct > 0 ? min_vacuum_pct : cfg_.default_min_vacuum_pct,
+    min_vacuum_pct >= 0 ? min_vacuum_pct : cfg_.default_min_vacuum_pct,
     0, tgt);
   const int to_100ms = std::clamp(
     timeout_100ms > 0 ? timeout_100ms : cfg_.default_timeout_100ms,
@@ -346,7 +444,7 @@ DriverResult JodellEvs01Driver::suck(
       return DriverResult::success(
         "Suction attached (vacuum=" + std::to_string(static_cast<int>(std::llround(state_.vacuum_kpa))) + " kPa)");
     }
-    if (state_.fault_code != 0) {
+    if (state_.has_fatal_fault()) {
       return DriverResult::failure(
         "Suction failed/timeout (fault_code=" + std::to_string(state_.fault_code) + ")");
     }
@@ -372,7 +470,9 @@ DriverResult JodellEvs01Driver::release()
   if (!st.ok) {
     return st;
   }
-  state_.state_name = "RELEASING";
+  if (state_.state_name != "FAULT" && state_.state_name != "DISABLED") {
+    state_.state_name = "RELEASING";
+  }
   return DriverResult::success("Suction release (blow-off) executed");
 }
 
@@ -433,6 +533,7 @@ DriverResult JodellEvs01Driver::poll_status()
   }
 
   state_.online = true;
+  state_.raw_status_reg = reg_st;
   state_.activated = (reg_st & 0x0001) != 0;
   state_.regulating = (reg_st & 0x0008) != 0;
   state_.g_sta = static_cast<uint8_t>((reg_st >> 4) & 0x03);
@@ -444,7 +545,7 @@ DriverResult JodellEvs01Driver::poll_status()
   state_.fault_code = static_cast<int32_t>(reg_flt);
   state_.temperature_c = static_cast<uint8_t>((reg_tv >> 8) & 0xFF);
 
-  if (state_.fault_code != 0) {
+  if (state_.has_fatal_fault()) {
     state_.state_name = "FAULT";
   } else if (!state_.activated) {
     state_.state_name = "DISABLED";
@@ -607,6 +708,67 @@ DriverResult ChangingTekGripperDriver::write_target_position(double target_mm)
   return DriverResult::success();
 }
 
+bool ChangingTekGripperDriver::is_motion_settled(
+  bool is_grasp_mode,
+  bool & saw_motion,
+  double & stable_ref_mm,
+  std::chrono::steady_clock::time_point & stable_since) const
+{
+  if (!is_ctag2f90d_0400()) {
+    return state_.ready || state_.torque_reached || state_.pos_reached;
+  }
+
+  const auto now = std::chrono::steady_clock::now();
+  const int settle_ms = std::max(100, cfg_.settle_window_ms);
+  const double tol_mm = std::max(0.05, cfg_.settle_pos_tol_mm);
+  const double near_tol_mm = std::max(0.8, tol_mm);
+
+  if (!std::isfinite(state_.position_mm)) {
+    return false;
+  }
+
+  if (!state_.ready || state_.status_word == 0x0000 ||
+      (std::isfinite(pre_cmd_pos_mm_) && std::abs(state_.position_mm - pre_cmd_pos_mm_) > tol_mm))
+  {
+    saw_motion = true;
+  }
+
+  if (!std::isfinite(stable_ref_mm) || std::abs(state_.position_mm - stable_ref_mm) > tol_mm) {
+    stable_ref_mm = state_.position_mm;
+    stable_since = now;
+  }
+
+  const auto stable_elapsed_ms =
+    std::chrono::duration_cast<std::chrono::milliseconds>(now - stable_since).count();
+  const bool settled_by_pos = stable_elapsed_ms >= settle_ms;
+  const bool settled_by_status = state_.pos_reached || state_.torque_reached;
+  const bool near_target = std::abs(state_.position_mm - last_target_mm_) <= near_tol_mm;
+  const bool started_at_target =
+    std::isfinite(pre_cmd_pos_mm_) && std::abs(pre_cmd_pos_mm_ - last_target_mm_) <= near_tol_mm;
+  const bool at_open =
+    std::abs(state_.position_mm - cfg_.open_position_mm) <= std::max(0.5, cfg_.empty_close_margin_mm);
+
+  if (is_grasp_mode) {
+    // Reject stale pre-move 0x15 settled flags at open position with no motion or torque.
+    if (state_.torque_reached && settled_by_pos && (saw_motion || !at_open)) {
+      return true;
+    }
+    if (near_target && settled_by_pos && (saw_motion || started_at_target)) {
+      return true;
+    }
+    return false;
+  }
+
+  // General position mode: accept either arrival near target or post-motion settle.
+  if (near_target && (settled_by_status || settled_by_pos) && (saw_motion || started_at_target)) {
+    return true;
+  }
+  if (saw_motion && state_.torque_reached && settled_by_pos) {
+    return true;
+  }
+  return false;
+}
+
 DriverResult ChangingTekGripperDriver::wait_until_settled(bool is_grasp_mode)
 {
   const auto deadline =
@@ -637,10 +799,9 @@ DriverResult ChangingTekGripperDriver::wait_until_settled(bool is_grasp_mode)
 
   // Give CTAG2F90-D time to start motion and clear previous 0x0401 settled flags.
   std::this_thread::sleep_for(std::chrono::milliseconds(120));
-  double stable_ref_mm = std::numeric_limits<double>::quiet_NaN();
+  double stable_ref_mm = kNaN;
   auto stable_since = std::chrono::steady_clock::now();
-  const int settle_ms = std::max(100, cfg_.settle_window_ms);
-  const double tol_mm = std::max(0.05, cfg_.settle_pos_tol_mm);
+  bool saw_motion = false;
 
   while (true) {
     const auto st = poll_status();
@@ -651,25 +812,10 @@ DriverResult ChangingTekGripperDriver::wait_until_settled(bool is_grasp_mode)
       return DriverResult::failure(
         "Gripper alarm bitmask=0x" + std::to_string(state_.alarm_code));
     }
-    const auto now = std::chrono::steady_clock::now();
-    if (std::isfinite(state_.position_mm)) {
-      if (!std::isfinite(stable_ref_mm) || std::abs(state_.position_mm - stable_ref_mm) > tol_mm) {
-        stable_ref_mm = state_.position_mm;
-        stable_since = now;
-      }
-      const auto stable_elapsed_ms =
-        std::chrono::duration_cast<std::chrono::milliseconds>(now - stable_since).count();
-      const bool settled_by_status = state_.ready && (state_.pos_reached || state_.torque_reached);
-      const bool settled_by_pos = stable_elapsed_ms >= settle_ms;
-      const bool near_target = std::abs(state_.position_mm - last_target_mm_) <= std::max(0.8, tol_mm);
-      if (settled_by_status && (is_grasp_mode ? settled_by_pos || near_target : (near_target || settled_by_pos))) {
-        return DriverResult::success("Gripper motion settled");
-      }
-      if (settled_by_pos && (near_target || (is_grasp_mode && state_.torque_reached))) {
-        return DriverResult::success("Gripper position stabilized");
-      }
+    if (is_motion_settled(is_grasp_mode, saw_motion, stable_ref_mm, stable_since)) {
+      return DriverResult::success("Gripper motion settled");
     }
-    if (now >= deadline) {
+    if (std::chrono::steady_clock::now() >= deadline) {
       break;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
@@ -677,12 +823,67 @@ DriverResult ChangingTekGripperDriver::wait_until_settled(bool is_grasp_mode)
   return DriverResult::failure("Gripper move timed out waiting for completion");
 }
 
+DriverResult ChangingTekGripperDriver::evaluate_grasp_result(
+  int force_pct, double target_close_mm, double empty_margin_mm)
+{
+  const double close_mm = std::clamp(
+    target_close_mm >= 0.0 ? target_close_mm : cfg_.close_position_mm, 0.0, cfg_.max_stroke_mm);
+  const double margin_mm =
+    empty_margin_mm >= 0.0 ? empty_margin_mm : cfg_.empty_close_margin_mm;
+  const int frc = std::clamp(force_pct > 0 ? force_pct : cfg_.default_force_pct, 1, 100);
+
+  if (state_.alarm_code != 0) {
+    state_.grasped = false;
+    state_.empty_grasp = false;
+    state_.state_name = "ALARM";
+    return DriverResult::failure(
+      "Gripper alarm during grasp: 0x" + std::to_string(state_.alarm_code));
+  }
+
+  const double dist_to_empty = std::abs(state_.position_mm - close_mm);
+  if (!std::isfinite(state_.position_mm) || dist_to_empty <= margin_mm) {
+    state_.grasped = false;
+    state_.empty_grasp = true;
+    state_.state_name = "EMPTY_GRASP";
+    return DriverResult::failure(
+      "EMPTY_GRASP: gripper closed empty at " + std::to_string(state_.position_mm) +
+      " mm (no object detected)");
+  }
+
+  const double dist_to_open = std::abs(state_.position_mm - cfg_.open_position_mm);
+  const bool at_open = dist_to_open <= margin_mm;
+  if (at_open && !state_.torque_reached) {
+    state_.grasped = false;
+    state_.empty_grasp = false;
+    state_.state_name = "OPEN";
+    return DriverResult::failure(
+      "GRASP_FAILED: gripper stayed at open position " + std::to_string(state_.position_mm) +
+      " mm without torque");
+  }
+
+  if (!state_.torque_reached) {
+    state_.grasped = false;
+    state_.empty_grasp = true;
+    state_.state_name = "EMPTY_GRASP";
+    return DriverResult::failure("EMPTY_GRASP: torque not reached during grasp");
+  }
+
+  state_.grasped = true;
+  state_.empty_grasp = false;
+  state_.state_name = "GRASPED";
+  return DriverResult::success(
+    "GRASPED: object held at " + std::to_string(state_.position_mm) +
+    " mm with force=" + std::to_string(frc) + "%");
+}
+
 DriverResult ChangingTekGripperDriver::move_to(
   double target_mm, int speed_pct, int force_pct, bool wait_done)
 {
   const double clamped_mm = std::clamp(target_mm, 0.0, cfg_.max_stroke_mm);
+  pre_cmd_pos_mm_ = state_.position_mm;
   last_cmd_was_grasp_ = false;
   last_target_mm_ = clamped_mm;
+  state_.grasped = false;
   state_.empty_grasp = false;
 
   if (const auto r = write_target_position(clamped_mm); !r.ok) {
@@ -725,11 +926,10 @@ DriverResult ChangingTekGripperDriver::grasp_with_force(
 {
   const double close_mm = std::clamp(
     target_close_mm >= 0.0 ? target_close_mm : cfg_.close_position_mm, 0.0, cfg_.max_stroke_mm);
-  const double margin_mm =
-    empty_margin_mm >= 0.0 ? empty_margin_mm : cfg_.empty_close_margin_mm;
   const int frc = std::clamp(force_pct > 0 ? force_pct : cfg_.default_force_pct, 1, 100);
   const int spd = std::clamp(speed_pct > 0 ? speed_pct : cfg_.default_speed_pct, 1, 100);
 
+  pre_cmd_pos_mm_ = state_.position_mm;
   last_cmd_was_grasp_ = true;
   last_target_mm_ = close_mm;
   state_.grasped = false;
@@ -754,37 +954,7 @@ DriverResult ChangingTekGripperDriver::grasp_with_force(
     return wait_res;
   }
 
-  if (state_.alarm_code != 0) {
-    state_.grasped = false;
-    state_.empty_grasp = false;
-    state_.state_name = "ALARM";
-    return DriverResult::failure(
-      "Gripper alarm during grasp: 0x" + std::to_string(state_.alarm_code));
-  }
-
-  const double dist_to_empty = std::abs(state_.position_mm - close_mm);
-  if (!std::isfinite(state_.position_mm) || dist_to_empty <= margin_mm) {
-    state_.grasped = false;
-    state_.empty_grasp = true;
-    state_.state_name = "EMPTY_GRASP";
-    return DriverResult::failure(
-      "EMPTY_GRASP: gripper closed empty at " + std::to_string(state_.position_mm) +
-      " mm (no object detected)");
-  }
-
-  if (!is_ctag2f90d_0400() && !state_.torque_reached) {
-    state_.grasped = false;
-    state_.empty_grasp = true;
-    state_.state_name = "EMPTY_GRASP";
-    return DriverResult::failure("EMPTY_GRASP: torque not reached during grasp");
-  }
-
-  state_.grasped = true;
-  state_.empty_grasp = false;
-  state_.state_name = "GRASPED";
-  return DriverResult::success(
-    "GRASPED: object held at " + std::to_string(state_.position_mm) +
-    " mm with force=" + std::to_string(frc) + "%");
+  return evaluate_grasp_result(frc, target_close_mm, empty_margin_mm);
 }
 
 DriverResult ChangingTekGripperDriver::poll_status()
@@ -804,30 +974,62 @@ DriverResult ChangingTekGripperDriver::poll_status_0400()
     return DriverResult::failure("Gripper read enable state failed: " + r_en.detail);
   }
 
-  std::vector<uint16_t> b0;
-  const auto r0 = bus_->read_holding_registers(cfg_.slave_id, 0x0400, 8, b0);
-  if (!r0.ok || b0.size() < 8) {
-    mark_offline();
-    return DriverResult::failure("Gripper read 0x0400 status block failed: " + r0.detail);
+  uint16_t status_word = 0;
+  uint16_t flag_word = 0;
+  const uint16_t b0_min = std::min(cfg_.reg_status_word, cfg_.reg_flag_word);
+  const uint16_t b0_max = std::max(cfg_.reg_status_word, cfg_.reg_flag_word);
+  const uint16_t b0_span = static_cast<uint16_t>(b0_max - b0_min + 1);
+  if (b0_span <= 12) {
+    std::vector<uint16_t> b0;
+    const auto r0 = bus_->read_holding_registers(cfg_.slave_id, b0_min, b0_span, b0);
+    if (!r0.ok || b0.size() < b0_span) {
+      mark_offline();
+      return DriverResult::failure("Gripper read 0x0400 status block failed: " + r0.detail);
+    }
+    status_word = b0[cfg_.reg_status_word - b0_min];
+    flag_word = b0[cfg_.reg_flag_word - b0_min];
+  } else {
+    if (!bus_->read_holding_register(cfg_.slave_id, cfg_.reg_status_word, status_word).ok ||
+        !bus_->read_holding_register(cfg_.slave_id, cfg_.reg_flag_word, flag_word).ok)
+    {
+      mark_offline();
+      return DriverResult::failure("Gripper read status/flag registers failed");
+    }
   }
 
-  std::vector<uint16_t> b1;
-  const auto r1 = bus_->read_holding_registers(cfg_.slave_id, 0x0414, 12, b1);
-  if (!r1.ok || b1.size() < 12) {
-    mark_offline();
-    return DriverResult::failure("Gripper read 0x0414 telemetry block failed: " + r1.detail);
+  uint16_t pos_hi = 0;
+  uint16_t pos_lo = 0;
+  uint16_t cur_mag = 0;
+  const uint16_t b1_min = std::min(cfg_.reg_real_pos_0400, cfg_.reg_current_0400);
+  const uint16_t b1_max = std::max(
+    static_cast<uint16_t>(cfg_.reg_real_pos_0400 + 1),
+    static_cast<uint16_t>(cfg_.reg_current_0400 + 1));
+  const uint16_t b1_span = static_cast<uint16_t>(b1_max - b1_min + 1);
+  if (b1_span <= 12) {
+    std::vector<uint16_t> b1;
+    const auto r1 = bus_->read_holding_registers(cfg_.slave_id, b1_min, b1_span, b1);
+    if (!r1.ok || b1.size() < b1_span) {
+      mark_offline();
+      return DriverResult::failure("Gripper read 0x0414 telemetry block failed: " + r1.detail);
+    }
+    pos_hi = b1[cfg_.reg_real_pos_0400 - b1_min];
+    pos_lo = b1[cfg_.reg_real_pos_0400 + 1 - b1_min];
+    cur_mag = b1[cfg_.reg_current_0400 + 1 - b1_min];
+  } else {
+    std::vector<uint16_t> pos_pair;
+    std::vector<uint16_t> cur_pair;
+    if (!bus_->read_holding_registers(cfg_.slave_id, cfg_.reg_real_pos_0400, 2, pos_pair).ok ||
+        pos_pair.size() < 2 ||
+        !bus_->read_holding_registers(cfg_.slave_id, cfg_.reg_current_0400, 2, cur_pair).ok ||
+        cur_pair.size() < 2)
+    {
+      mark_offline();
+      return DriverResult::failure("Gripper read pos/current registers failed");
+    }
+    pos_hi = pos_pair[0];
+    pos_lo = pos_pair[1];
+    cur_mag = cur_pair[1];
   }
-
-  const size_t st_idx = static_cast<size_t>(cfg_.reg_status_word - 0x0400);
-  const size_t fl_idx = static_cast<size_t>(cfg_.reg_flag_word - 0x0400);
-  const size_t pos_idx = static_cast<size_t>(cfg_.reg_real_pos_0400 - 0x0414);
-  const size_t cur_idx = static_cast<size_t>(cfg_.reg_current_0400 + 1 - 0x0414);
-
-  const uint16_t status_word = (st_idx < b0.size()) ? b0[st_idx] : 0;
-  const uint16_t flag_word = (fl_idx < b0.size()) ? b0[fl_idx] : 0;
-  const uint16_t pos_hi = (pos_idx < b1.size()) ? b1[pos_idx] : 0;
-  const uint16_t pos_lo = (pos_idx + 1 < b1.size()) ? b1[pos_idx + 1] : 0;
-  const uint16_t cur_mag = (cur_idx < b1.size()) ? b1[cur_idx] : 0;
 
   const uint32_t u_pos = (static_cast<uint32_t>(pos_hi) << 16) | static_cast<uint32_t>(pos_lo);
   const int32_t s_pos = static_cast<int32_t>(u_pos);
@@ -844,27 +1046,26 @@ DriverResult ChangingTekGripperDriver::poll_status_0400()
   // Verified on real CTAG2F90-D via 8 Hz trace:
   //   0x0401 == 0x00 -> actively moving
   //   0x0401 == 0x15 -> settled / in-position idle (bits 0, 2, 4)
-  //   0x0401 == 0x18 / 0x1D -> torque/force holding active (bit 3 = 0x08)
-  state_.ready = (status_word & 0x0001) != 0;
-  state_.pos_reached = (status_word & 0x0005) == 0x0005;
+  //   0x0401 == 0x18 / 0x1D -> torque/force holding active (bit 3 = 0x08; valid even when bit 0 is 0)
   state_.torque_reached = (status_word & 0x0008) != 0;
+  state_.ready = ((status_word & 0x0001) != 0) || state_.torque_reached;
+  state_.pos_reached = (status_word & 0x0005) == 0x0005;
 
   const double dist_to_empty = std::abs(pos_mm - cfg_.close_position_mm);
   const double dist_to_open = std::abs(pos_mm - cfg_.open_position_mm);
   const bool at_empty = dist_to_empty <= cfg_.empty_close_margin_mm;
   const bool at_open = dist_to_open <= cfg_.empty_close_margin_mm;
 
-  if (state_.ready && !at_empty && !at_open && state_.torque_reached) {
+  if (!state_.torque_reached || at_open || at_empty) {
+    state_.grasped = false;
+    if (at_open) {
+      state_.empty_grasp = false;
+    } else if (at_empty && last_cmd_was_grasp_ && state_.ready) {
+      state_.empty_grasp = true;
+    }
+  } else {
     state_.grasped = true;
     state_.empty_grasp = false;
-  } else if (at_open) {
-    state_.grasped = false;
-    state_.empty_grasp = false;
-  } else if (at_empty && last_cmd_was_grasp_ && state_.ready) {
-    state_.grasped = false;
-    state_.empty_grasp = true;
-  } else if (at_empty) {
-    state_.grasped = false;
   }
 
   if (state_.alarm_code != 0) {
@@ -1001,9 +1202,11 @@ void ScrewdriverRelayDriver::mark_offline()
   state_.reverse = false;
   state_.relay_on = false;
   state_.torque_reached = false;
+  state_.fault_code = 0;
   state_.elapsed_s = 0.0;
   state_.target_duration_s = 0.0;
   state_.state_name = "OFFLINE";
+  has_run_start_ = false;
 }
 
 DriverResult ScrewdriverRelayDriver::next_cycle()
@@ -1042,6 +1245,7 @@ DriverResult ScrewdriverRelayDriver::start(double duration_s, bool reverse)
   }
 
   run_start_ = std::chrono::steady_clock::now();
+  has_run_start_ = true;
   state_.target_duration_s = eff;
   state_.elapsed_s = 0.0;
 
@@ -1066,6 +1270,7 @@ DriverResult ScrewdriverRelayDriver::stop()
     }
   }
   state_.target_duration_s = 0.0;
+  has_run_start_ = false;
   return poll_status();
 }
 
@@ -1073,6 +1278,10 @@ bool ScrewdriverRelayDriver::check_watchdog(std::string * out_msg)
 {
   if (!state_.running) {
     return false;
+  }
+  if (!has_run_start_) {
+    run_start_ = std::chrono::steady_clock::now();
+    has_run_start_ = true;
   }
   const double elapsed =
     std::chrono::duration<double>(std::chrono::steady_clock::now() - run_start_).count();
@@ -1113,6 +1322,7 @@ DriverResult ScrewdriverRelayDriver::poll_status()
     rev_on = (rev_bit[0] != 0);
   }
 
+  const bool was_running = state_.running;
   const bool fwd_on = (fwd_bit[0] != 0);
   state_.online = true;
   state_.link_ok = true;
@@ -1120,10 +1330,15 @@ DriverResult ScrewdriverRelayDriver::poll_status()
   state_.relay_on = fwd_on || rev_on;
   state_.reverse = rev_on && !fwd_on;
   if (state_.running) {
+    if (!was_running || !has_run_start_) {
+      run_start_ = std::chrono::steady_clock::now();
+      has_run_start_ = true;
+    }
     state_.elapsed_s =
       std::chrono::duration<double>(std::chrono::steady_clock::now() - run_start_).count();
     state_.state_name = state_.reverse ? "RUNNING_REV" : "RUNNING_FWD";
   } else {
+    has_run_start_ = false;
     state_.elapsed_s = 0.0;
     state_.state_name = "STOPPED";
   }

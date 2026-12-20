@@ -34,6 +34,7 @@ from rm_data_recorder.gravity_pose_planner import (
     rot_to_quat_xyzw,
     update_device_info_gravity_md,
 )
+from rm_data_recorder.paths import resolve_repo_root
 
 # Gentle wrist tilts (dJ4_deg, dJ5_deg) with dJ1=dJ2=dJ3=dJ6=0 deg
 DEFAULT_SMALL_TILTS_DEG: List[Tuple[float, float]] = [
@@ -136,11 +137,14 @@ def build_small_angle_poses(
 
 
 def main() -> int:
-    ws_src = Path.home() / "Desktop/robot_arm_dev/rm_screw_ws/src"
-    ws_inst = Path.home() / "Desktop/robot_arm_dev/rm_screw_ws/install"
-    default_params = str(ws_src / "rm_data_recorder/config/gravity_comp_params.yaml")
-    default_inst_params = str(ws_inst / "rm_data_recorder/share/rm_data_recorder/config/gravity_comp_params.yaml")
-    default_md = str(Path.home() / "Desktop/robot_arm_dev/docs/HARDWARE_DEVICE_INFO.md")
+    repo_root = resolve_repo_root()
+    ws_src = repo_root / "rm_screw_ws/src"
+    ws_inst = repo_root / "rm_screw_ws/install"
+    src_params = ws_src / "rm_data_recorder/config/gravity_comp_params.yaml"
+    inst_params = ws_inst / "rm_data_recorder/share/rm_data_recorder/config/gravity_comp_params.yaml"
+    default_params = str(src_params if src_params.exists() else inst_params)
+    default_inst_params = str(inst_params)
+    default_md = str(repo_root / "docs/HARDWARE_DEVICE_INFO.md")
 
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--profile", default="screwdriver")
@@ -236,7 +240,12 @@ def main() -> int:
         def move_to(self, q_rad: List[float], speed: int, timeout_s: float) -> bool:
             with self._lock:
                 st = self._latest_state
-            if st is not None and len(st.joint_positions) == 6:
+            if (
+                st is not None
+                and st.joint_positions_valid
+                and len(st.joint_positions) == 6
+                and all(math.isfinite(float(x)) for x in st.joint_positions)
+            ):
                 max_err = max(abs(float(st.joint_positions[i]) - float(q_rad[i])) for i in range(6))
                 if max_err < 0.02:
                     self.get_logger().info(f"Already at pose (max_err={max_err:.4f} rad); skipping MoveJ")
@@ -257,7 +266,9 @@ def main() -> int:
             if not self._move_event.is_set():
                 self.get_logger().error(f"MoveJ timed out after {timeout_s:.1f}s")
                 return False
-            if not self._move_ok:
+            with self._lock:
+                move_ok = bool(self._move_ok)
+            if not move_ok:
                 self.get_logger().error("MoveJ returned failure (movej_result=false)")
                 return False
             return True
@@ -295,6 +306,14 @@ def main() -> int:
 
         with node._lock:
             st0 = node._latest_state
+        if (
+            st0 is None
+            or not st0.joint_positions_valid
+            or len(st0.joint_positions) != 6
+            or not all(math.isfinite(float(x)) for x in st0.joint_positions)
+        ):
+            node.get_logger().error("Initial /synced_robot_state joint_positions invalid; aborting.")
+            return 2
         anchor_deg = [math.degrees(float(x)) for x in st0.joint_positions]
         plan = build_small_angle_poses(anchor_deg, tool_length_m=args.tool_length_m)
 
@@ -399,9 +418,9 @@ def main() -> int:
         if args.device_info_md:
             from rm_data_recorder.gravity_pose_planner import SafePosePlan
             safe_plan_meta = SafePosePlan(
-                anchor_j123_deg=(anchor_deg[0], anchor_deg[1], anchor_deg[2]),
-                tool_length_m=args.tool_length_m,
+                poses_deg=plan["poses_deg"],
                 poses_rad=plan["poses_rad"],
+                tool_length_m=args.tool_length_m,
                 min_flange_z_m=plan["min_flange_z_m"],
                 min_tip_z_m=plan["min_tip_z_m"],
                 max_tip_z_m=plan["max_tip_z_m"],

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <deque>
+#include <filesystem>
 #include <iomanip>
 #include <limits>
 #include <memory>
@@ -16,6 +17,7 @@
 #include <unistd.h>
 #include <yaml-cpp/yaml.h>
 
+#include "ament_index_cpp/get_package_share_directory.hpp"
 #include "geometry_msgs/msg/pose.hpp"
 #include "geometry_msgs/msg/twist.hpp"
 #include "rclcpp/rclcpp.hpp"
@@ -28,6 +30,7 @@
 #include "rm_ros_interfaces/msg/jointvoltage.hpp"
 #include "rm_ros_interfaces/msg/sixforce.hpp"
 #include "rm_screw_interfaces/msg/recorder_status.hpp"
+#include "rm_screw_interfaces/msg/synced_robot_state.hpp"
 #include "rm_screw_interfaces/msg/tool_system_state.hpp"
 #include "rm_screw_interfaces/srv/record_control.hpp"
 #include "sensor_msgs/msg/camera_info.hpp"
@@ -37,6 +40,8 @@
 #include "std_msgs/msg/u_int16.hpp"
 
 #include "rm_data_recorder/folder_session_writer.hpp"
+
+namespace fs = std::filesystem;
 
 namespace rm_data_recorder
 {
@@ -59,6 +64,51 @@ inline int64_t mono_now_ns()
 inline int64_t stamp_to_ns(const builtin_interfaces::msg::Time & stamp)
 {
   return static_cast<int64_t>(stamp.sec) * 1000000000LL + static_cast<int64_t>(stamp.nanosec);
+}
+
+std::string normalize_tool_profile(const std::string & profile)
+{
+  if (profile.empty() || profile == "none" || profile == "uncalibrated") {
+    return "uncalibrated";
+  }
+  return profile;
+}
+
+std::string resolve_default_repo_root()
+{
+  const char * env_root = std::getenv("RM_REPO_ROOT");
+  if (env_root != nullptr && env_root[0] != '\0') {
+    std::error_code ec;
+    const fs::path p = expand_user_path(env_root);
+    if (fs::exists(p, ec)) {
+      return p.string();
+    }
+  }
+
+  try {
+    const fs::path share_dir(ament_index_cpp::get_package_share_directory("rm_data_recorder"));
+    fs::path cur = share_dir;
+    for (int i = 0; i < 6 && cur.has_parent_path(); ++i) {
+      cur = cur.parent_path();
+      std::error_code ec;
+      if (fs::is_directory(cur / "rm_screw_ws", ec)) {
+        return cur.string();
+      }
+    }
+  } catch (const std::exception &) {
+  }
+
+  std::error_code ec;
+  const fs::path dev_root = expand_user_path("~/Desktop/robot_arm_dev");
+  if (fs::exists(dev_root, ec)) {
+    return dev_root.string();
+  }
+  return expand_user_path("~/Desktop/robot_arm");
+}
+
+std::string resolve_default_output_root_dir()
+{
+  return (fs::path(resolve_default_repo_root()) / "data_recording").string();
 }
 
 std::string csv_escape(const std::string & val)
@@ -116,13 +166,32 @@ std::string serialize_camera_info_yaml(const sensor_msgs::msg::CameraInfo & msg)
   return std::string(out.c_str()) + "\n";
 }
 
+bool read_finite_vec3(const YAML::Node & node, const char * key, std::vector<double> & out)
+{
+  if (!node[key] || !node[key].IsSequence() || node[key].size() != 3) {
+    return false;
+  }
+  out.clear();
+  out.reserve(3);
+  for (std::size_t i = 0; i < 3; ++i) {
+    const double v = node[key][i].as<double>();
+    if (!std::isfinite(v)) {
+      out.clear();
+      return false;
+    }
+    out.push_back(v);
+  }
+  return true;
+}
+
 GravitySnapshot load_gravity_snapshot(
   const std::string & yaml_path,
-  const std::string & tool_profile)
+  const std::string & raw_tool_profile)
 {
+  const std::string tool_profile = normalize_tool_profile(raw_tool_profile);
   GravitySnapshot snap;
   snap.tool_profile = tool_profile;
-  if (yaml_path.empty() || tool_profile.empty() || tool_profile == "uncalibrated") {
+  if (yaml_path.empty() || tool_profile == "uncalibrated") {
     return snap;
   }
   try {
@@ -131,26 +200,37 @@ GravitySnapshot load_gravity_snapshot(
       return snap;
     }
     YAML::Node node = root["profiles"][tool_profile];
-    snap.valid = node["calibrated"] && node["calibrated"].as<bool>(false);
-    if (!snap.valid) {
+    const bool calibrated = node["calibrated"] && node["calibrated"].as<bool>(false);
+    if (!calibrated) {
       return snap;
     }
-    if (node["force_bias"]) {
-      snap.force_bias = node["force_bias"].as<std::vector<double>>();
+    if (!read_finite_vec3(node, "force_bias", snap.force_bias) ||
+        !read_finite_vec3(node, "gravity_base", snap.gravity_base) ||
+        !read_finite_vec3(node, "com_sensor", snap.com_sensor) ||
+        !read_finite_vec3(node, "torque_bias", snap.torque_bias))
+    {
+      snap.force_bias.clear();
+      snap.gravity_base.clear();
+      snap.com_sensor.clear();
+      snap.torque_bias.clear();
+      snap.valid = false;
+      return snap;
     }
-    if (node["gravity_base"]) {
-      snap.gravity_base = node["gravity_base"].as<std::vector<double>>();
+    const double rf = node["residual_force_rms"] ? node["residual_force_rms"].as<double>() : 0.0;
+    const double rt = node["residual_torque_rms"] ? node["residual_torque_rms"].as<double>() : 0.0;
+    if (!std::isfinite(rf) || !std::isfinite(rt)) {
+      snap.valid = false;
+      return snap;
     }
-    if (node["com_sensor"]) {
-      snap.com_sensor = node["com_sensor"].as<std::vector<double>>();
-    }
-    if (node["torque_bias"]) {
-      snap.torque_bias = node["torque_bias"].as<std::vector<double>>();
-    }
-    snap.residual_force_rms = node["residual_force_rms"].as<double>(0.0);
-    snap.residual_torque_rms = node["residual_torque_rms"].as<double>(0.0);
-    snap.calibrated_at = node["calibrated_at"].as<std::string>("");
+    snap.residual_force_rms = rf;
+    snap.residual_torque_rms = rt;
+    snap.calibrated_at = node["calibrated_at"] ? node["calibrated_at"].as<std::string>("") : "";
+    snap.valid = true;
   } catch (const std::exception &) {
+    snap.force_bias.clear();
+    snap.gravity_base.clear();
+    snap.com_sensor.clear();
+    snap.torque_bias.clear();
     snap.valid = false;
   }
   return snap;
@@ -173,7 +253,7 @@ public:
   FolderRecorderNode()
   : Node("folder_recorder_node")
   {
-    this->declare_parameter<std::string>("output_root_dir", "~/Desktop/robot_arm/data_recording");
+    this->declare_parameter<std::string>("output_root_dir", "");
     this->declare_parameter<double>("min_free_disk_gb", 10.0);
     this->declare_parameter<bool>("enable_depth", false);
     this->declare_parameter<bool>("auto_start", false);
@@ -194,7 +274,8 @@ public:
     this->declare_parameter<double>("max_clock_skew_sec", 0.5);
 
     FolderWriterConfig cfg;
-    cfg.output_root_dir = this->get_parameter("output_root_dir").as_string();
+    const std::string param_root = this->get_parameter("output_root_dir").as_string();
+    cfg.output_root_dir = param_root.empty() ? resolve_default_output_root_dir() : param_root;
     cfg.min_free_disk_gb = this->get_parameter("min_free_disk_gb").as_double();
     cfg.jpeg_quality = static_cast<int>(this->get_parameter("jpeg_quality").as_int());
     cfg.png_compression = static_cast<int>(this->get_parameter("png_compression").as_int());
@@ -207,7 +288,7 @@ public:
     default_enable_depth_ = this->get_parameter("enable_depth").as_bool();
     auto_start_ = this->get_parameter("auto_start").as_bool();
     auto_session_name_ = this->get_parameter("auto_session_name").as_string();
-    tool_profile_ = this->get_parameter("tool_profile").as_string();
+    tool_profile_param_ = normalize_tool_profile(this->get_parameter("tool_profile").as_string());
     gravity_params_file_ = this->get_parameter("gravity_params_file").as_string();
     robot_stale_sec_ = this->get_parameter("robot_state_stale_sec").as_double();
     camera_stale_sec_ = this->get_parameter("camera_stale_sec").as_double();
@@ -233,8 +314,9 @@ public:
       std::bind(&FolderRecorderNode::handle_control, this, std::placeholders::_1, std::placeholders::_2));
 
     auto robot_qos = rclcpp::QoS(rclcpp::KeepLast(200));
+    auto arm_status_qos = rclcpp::SensorDataQoS().keep_last(200);
     auto opt_qos = rclcpp::QoS(rclcpp::KeepLast(50));
-    auto cam_qos = rclcpp::QoS(rclcpp::KeepLast(10));
+    auto cam_qos = rclcpp::SensorDataQoS();
 
     // 1. /joint_states
     sub_joint_states_ = this->create_subscription<sensor_msgs::msg::JointState>(
@@ -467,9 +549,9 @@ public:
           oss.str(), wall_ns, mono_ns);
       });
 
-    // 12. /rm_driver/udp_arm_current_status
+    // 12. /rm_driver/udp_arm_current_status (Gen-3 rm_driver publishes BEST_EFFORT)
     sub_arm_status_ = this->create_subscription<rm_ros_interfaces::msg::Armcurrentstatus>(
-      "/rm_driver/udp_arm_current_status", robot_qos,
+      "/rm_driver/udp_arm_current_status", arm_status_qos,
       [this](const rm_ros_interfaces::msg::Armcurrentstatus::SharedPtr msg) {
         const int64_t wall_ns = wall_now_ns();
         const int64_t mono_ns = mono_now_ns();
@@ -486,12 +568,28 @@ public:
           oss.str(), wall_ns, mono_ns);
       });
 
+    // Live tool profile tracking from /synced_robot_state
+    sub_synced_state_ = this->create_subscription<rm_screw_interfaces::msg::SyncedRobotState>(
+      "/synced_robot_state", opt_qos,
+      [this](const rm_screw_interfaces::msg::SyncedRobotState::SharedPtr msg) {
+        if (msg->active_tool_profile.empty()) {
+          return;
+        }
+        std::lock_guard<std::mutex> lock(tool_mutex_);
+        tool_profile_synced_ = normalize_tool_profile(msg->active_tool_profile);
+        last_synced_profile_mono_ = mono_now_ns();
+      });
+
     // Optional 13. /tool_manager/state
     sub_tool_state_ = this->create_subscription<rm_screw_interfaces::msg::ToolSystemState>(
       "/tool_manager/state", opt_qos,
       [this](const rm_screw_interfaces::msg::ToolSystemState::SharedPtr msg) {
         const int64_t wall_ns = wall_now_ns();
         const int64_t mono_ns = mono_now_ns();
+        if (msg->state_valid && !msg->active_tool_id.empty()) {
+          std::lock_guard<std::mutex> lock(tool_mutex_);
+          tool_profile_manager_ = normalize_tool_profile(msg->active_tool_id);
+        }
         if (!writer_->is_recording()) {
           return;
         }
@@ -571,7 +669,7 @@ public:
           oss.str(), wall_ns, mono_ns);
       });
 
-    // Camera subscriptions
+    // Camera subscriptions (SensorDataQoS = BEST_EFFORT)
     for (const auto & cam : cameras_) {
       const std::string rgb_topic = "/" + cam.name + "/color/image_raw";
       const std::string rgb_info_topic = "/" + cam.name + "/color/camera_info";
@@ -664,6 +762,22 @@ public:
   }
 
 private:
+  std::string resolve_active_tool_profile()
+  {
+    const int64_t now_mono = mono_now_ns();
+    std::lock_guard<std::mutex> lock(tool_mutex_);
+    if (last_synced_profile_mono_ > 0 &&
+        (now_mono - last_synced_profile_mono_) <= 2000000000LL &&
+        tool_profile_synced_ != "uncalibrated")
+    {
+      return tool_profile_synced_;
+    }
+    if (!tool_profile_manager_.empty() && tool_profile_manager_ != "uncalibrated") {
+      return tool_profile_manager_;
+    }
+    return tool_profile_param_;
+  }
+
   void reset_seq_counters()
   {
     seq_joint_states_.store(0);
@@ -687,21 +801,23 @@ private:
     const std::string & session_name,
     bool include_depth)
   {
-    reset_seq_counters();
+    const std::string active_profile = resolve_active_tool_profile();
     SessionStartMeta meta;
-    meta.tool_profile = tool_profile_;
-    meta.gravity_snapshot = load_gravity_snapshot(gravity_params_file_, tool_profile_);
+    meta.tool_profile = active_profile;
+    meta.gravity_snapshot = load_gravity_snapshot(gravity_params_file_, active_profile);
     meta.cameras = cameras_;
     const char * distro = std::getenv("ROS_DISTRO");
     meta.ros_distro = distro != nullptr ? std::string(distro) : "unknown";
     meta.hostname = get_hostname_str();
     auto res = writer_->start_session(session_name, include_depth, meta);
     if (std::get<0>(res)) {
+      reset_seq_counters();
       RCLCPP_INFO(
         this->get_logger(),
-        "Folder recording STARTED: dir=%s, include_depth=%s",
+        "Folder recording STARTED: dir=%s, include_depth=%s, tool_profile=%s",
         std::get<1>(res).c_str(),
-        include_depth ? "true" : "false");
+        include_depth ? "true" : "false",
+        active_profile.c_str());
     }
     return res;
   }
@@ -801,7 +917,9 @@ private:
         if (online) {
           msg.online_camera_topics.push_back(rgb_topic);
           const double skew = cam_clock_skew_sec_[rgb_topic];
-          if (std::isfinite(skew) && skew > max_clock_skew_sec_) {
+          if (!std::isfinite(skew)) {
+            warnings.push_back(rgb_topic + " unstamped frame (header.stamp=0)");
+          } else if (skew > max_clock_skew_sec_) {
             std::ostringstream oss;
             oss << std::fixed << std::setprecision(3) << rgb_topic << " clock skew " << skew << "s";
             warnings.push_back(oss.str());
@@ -820,12 +938,17 @@ private:
   bool default_enable_depth_{false};
   bool auto_start_{false};
   std::string auto_session_name_;
-  std::string tool_profile_;
+  std::string tool_profile_param_;
   std::string gravity_params_file_;
   double robot_stale_sec_{0.5};
   double camera_stale_sec_{1.0};
   double max_clock_skew_sec_{0.5};
   std::vector<CameraConfigEntry> cameras_;
+
+  std::mutex tool_mutex_;
+  std::string tool_profile_synced_{"uncalibrated"};
+  int64_t last_synced_profile_mono_{0};
+  std::string tool_profile_manager_{"uncalibrated"};
 
   rclcpp::Publisher<rm_screw_interfaces::msg::RecorderStatus>::SharedPtr status_pub_;
   rclcpp::Service<rm_screw_interfaces::srv::RecordControl>::SharedPtr control_srv_;
@@ -844,6 +967,7 @@ private:
   rclcpp::Subscription<rm_ros_interfaces::msg::Jointenflag>::SharedPtr sub_joint_en_;
   rclcpp::Subscription<rm_ros_interfaces::msg::Jointerrorcode>::SharedPtr sub_joint_err_;
   rclcpp::Subscription<rm_ros_interfaces::msg::Armcurrentstatus>::SharedPtr sub_arm_status_;
+  rclcpp::Subscription<rm_screw_interfaces::msg::SyncedRobotState>::SharedPtr sub_synced_state_;
   rclcpp::Subscription<rm_screw_interfaces::msg::ToolSystemState>::SharedPtr sub_tool_state_;
   rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr sub_spacemouse_twist_;
   rclcpp::Subscription<sensor_msgs::msg::Joy>::SharedPtr sub_spacemouse_joy_;

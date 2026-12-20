@@ -43,10 +43,23 @@ uint16_t read_u16(const YAML::Node & node, const char * key, uint16_t fallback)
 ToolSystemConfig ToolSystemConfig::defaults()
 {
   ToolSystemConfig cfg;
-  cfg.tcp_offsets_m["empty_quicklink"] = {0.0, 0.0, 0.071};
-  cfg.tcp_offsets_m["suction_evs01"] = {0.0, 0.0, 0.220};
-  cfg.tcp_offsets_m["gripper_90d"] = {0.0, 0.0, 0.276};
-  cfg.tcp_offsets_m["screwdriver"] = {0.0, 0.0, 0.250};
+  cfg.bus.controller_type = 3;
+  cfg.quicklink.slave_id = 83;
+  cfg.gripper.slave_id = 1;
+  cfg.gripper.feedback_mode = "ctag2f90d_0400";
+  cfg.gripper.open_position_mm = 0.0;
+  cfg.gripper.close_position_mm = 90.0;
+
+  cfg.tcp_offsets_m["empty_quicklink"] = {0.0, 0.0, 0.073};
+  cfg.tcp_offsets_m["suction_evs01"] = {0.0, 0.0, 0.258};
+  cfg.tcp_offsets_m["gripper_90d"] = {0.0, 0.0, 0.318};
+  cfg.tcp_offsets_m["screwdriver"] = {0.0, 0.0, 0.253};
+
+  cfg.weight_detection.mass_bands_kg["empty_quicklink"] = {0.30, 0.85};
+  cfg.weight_detection.mass_bands_kg["suction_evs01"] = {0.85, 1.38};
+  cfg.weight_detection.mass_bands_kg["gripper_90d"] = {1.38, 1.84};
+  cfg.weight_detection.mass_bands_kg["screwdriver"] = {1.84, 2.45};
+  cfg.auto_scan_allow_screwdriver_fallback = false;
   return cfg;
 }
 
@@ -74,6 +87,8 @@ ToolSystemConfig ToolSystemConfig::load_from_yaml(const std::string & yaml_path)
     cfg.bus.max_retries = read_or<int>(b, "max_retries", cfg.bus.max_retries);
     cfg.bus.power_on_boot_delay_ms =
       read_or<int>(b, "power_on_boot_delay_ms", cfg.bus.power_on_boot_delay_ms);
+    cfg.bus.auto_scan_retry_delay_ms =
+      read_or<int>(b, "auto_scan_retry_delay_ms", cfg.bus.auto_scan_retry_delay_ms);
     cfg.bus.heartbeat_hz = read_or<double>(b, "heartbeat_hz", cfg.bus.heartbeat_hz);
     cfg.bus.heartbeat_fail_threshold =
       read_or<int>(b, "heartbeat_fail_threshold", cfg.bus.heartbeat_fail_threshold);
@@ -88,7 +103,50 @@ ToolSystemConfig ToolSystemConfig::load_from_yaml(const std::string & yaml_path)
       read_or<bool>(s, "enable_orchestrator_sync", cfg.cross_module_sync.enable_orchestrator_sync);
     cfg.cross_module_sync.orchestrator_node =
       read_or<std::string>(s, "orchestrator_node", cfg.cross_module_sync.orchestrator_node);
+    cfg.cross_module_sync.enable_spacemouse_sync =
+      read_or<bool>(s, "enable_spacemouse_sync", cfg.cross_module_sync.enable_spacemouse_sync);
+    cfg.cross_module_sync.spacemouse_node =
+      read_or<std::string>(s, "spacemouse_node", cfg.cross_module_sync.spacemouse_node);
   }
+
+  if (const auto w = root["weight_detection"]; w && w.IsMap()) {
+    cfg.weight_detection.enabled = read_or<bool>(w, "enabled", cfg.weight_detection.enabled);
+    cfg.weight_detection.force_topic =
+      read_or<std::string>(w, "force_topic", cfg.weight_detection.force_topic);
+    cfg.weight_detection.gravity_mps2 =
+      read_or<double>(w, "gravity_mps2", cfg.weight_detection.gravity_mps2);
+    if (w["sensor_force_bias_n"]) {
+      const auto bias = w["sensor_force_bias_n"].as<std::vector<double>>();
+      if (bias.size() != 3) {
+        throw std::runtime_error("weight_detection.sensor_force_bias_n must have 3 values");
+      }
+      cfg.weight_detection.sensor_force_bias_n = {bias[0], bias[1], bias[2]};
+    }
+    cfg.weight_detection.sample_window_size =
+      read_or<int>(w, "sample_window_size", cfg.weight_detection.sample_window_size);
+    cfg.weight_detection.max_sample_age_ms =
+      read_or<int>(w, "max_sample_age_ms", cfg.weight_detection.max_sample_age_ms);
+    if (w["fallback_without_force_telemetry"]) {
+      cfg.weight_detection.fallback_without_force_telemetry =
+        w["fallback_without_force_telemetry"].as<bool>();
+      cfg.weight_detection.fallback_explicitly_set = true;
+    }
+    if (const auto mb = w["mass_bands_kg"]; mb && mb.IsMap()) {
+      for (const auto & kv : mb) {
+        const std::string key = kv.first.as<std::string>();
+        const auto arr = kv.second.as<std::vector<double>>();
+        if (arr.size() != 2 || arr[0] > arr[1]) {
+          throw std::runtime_error(
+            "weight_detection.mass_bands_kg entry must be [min, max]: " + key);
+        }
+        cfg.weight_detection.mass_bands_kg[key] = {arr[0], arr[1]};
+      }
+    }
+  }
+  cfg.auto_scan_allow_screwdriver_fallback =
+    cfg.weight_detection.fallback_explicitly_set
+      ? cfg.weight_detection.fallback_without_force_telemetry
+      : (cfg.bus.transport_mode == "mock");
 
   if (const auto t = root["tcp_offsets_m"]; t && t.IsMap()) {
     for (const auto & kv : t) {

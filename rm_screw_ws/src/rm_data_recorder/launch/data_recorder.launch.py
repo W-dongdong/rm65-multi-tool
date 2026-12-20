@@ -7,6 +7,7 @@ from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from rm_data_recorder.paths import resolve_default_output_root_dir
 
 
 def _build_launch_actions(context):
@@ -37,6 +38,18 @@ def _build_launch_actions(context):
     )
     max_sample_error_ms = float(LaunchConfiguration("max_sample_error_ms").perform(context))
 
+    enable_cameras = LaunchConfiguration("enable_cameras").perform(context).lower() == "true"
+    rec_cam_arg = LaunchConfiguration("record_cameras").perform(context).strip().lower()
+    record_cameras = enable_cameras if rec_cam_arg == "" else (rec_cam_arg == "true")
+    enable_cam_wrist = record_cameras and (
+        LaunchConfiguration("enable_cam_wrist").perform(context).lower() == "true"
+    )
+    enable_cam_overhead = record_cameras and (
+        LaunchConfiguration("enable_cam_overhead").perform(context).lower() == "true"
+    )
+    cam_wrist_serial = LaunchConfiguration("cam_wrist_serial").perform(context).strip()
+    cam_overhead_serial = LaunchConfiguration("cam_overhead_serial").perform(context).strip()
+
     enable_depth = LaunchConfiguration("enable_depth").perform(context).lower() == "true"
     auto_start = LaunchConfiguration("auto_start").perform(context).lower() == "true"
     auto_session_name = LaunchConfiguration("auto_session_name").perform(context)
@@ -46,7 +59,9 @@ def _build_launch_actions(context):
     png_compression = int(LaunchConfiguration("png_compression").perform(context))
     enable_aggregator = LaunchConfiguration("enable_aggregator").perform(context).lower() == "true"
     tool_profile = LaunchConfiguration("tool_profile").perform(context)
-    output_root_dir = LaunchConfiguration("output_root_dir").perform(context)
+    output_root_dir = resolve_default_output_root_dir(
+        LaunchConfiguration("output_root_dir").perform(context)
+    )
     gravity_params_file = LaunchConfiguration("gravity_params_file").perform(context).strip()
     if not gravity_params_file:
         gravity_params_file = default_gravity_cfg
@@ -125,6 +140,9 @@ def _build_launch_actions(context):
                         "png_compression": png_compression,
                         "tool_profile": tool_profile,
                         "gravity_params_file": gravity_params_file,
+                        "camera_names": ["cam_wrist", "cam_overhead"],
+                        "camera_enabled": [enable_cam_wrist, enable_cam_overhead],
+                        "camera_serials": [cam_wrist_serial, cam_overhead_serial],
                     },
                 ],
             )
@@ -146,6 +164,9 @@ def _build_launch_actions(context):
                         "mcap_preset_profile": mcap_preset_profile,
                         "max_bag_size_mb": max_bag_size_mb,
                         "tool_profile": tool_profile,
+                        "camera_names": ["cam_wrist", "cam_overhead"],
+                        "camera_enabled": [enable_cam_wrist, enable_cam_overhead],
+                        "camera_serials": [cam_wrist_serial, cam_overhead_serial],
                     },
                 ],
             )
@@ -169,6 +190,7 @@ def generate_launch_description():
             DeclareLaunchArgument("min_period_jitter_ms", default_value="2.0"),
             DeclareLaunchArgument("max_sample_error_ms", default_value="1.5"),
             DeclareLaunchArgument("enable_cameras", default_value="false"),
+            DeclareLaunchArgument("record_cameras", default_value=""),
             DeclareLaunchArgument("enable_depth", default_value="false"),
             DeclareLaunchArgument("enable_cam_wrist", default_value="true"),
             DeclareLaunchArgument("enable_cam_overhead", default_value="true"),
@@ -184,7 +206,7 @@ def generate_launch_description():
             DeclareLaunchArgument("png_compression", default_value="1"),
             DeclareLaunchArgument("mcap_preset_profile", default_value="fastwrite"),
             DeclareLaunchArgument("max_bag_size_mb", default_value="1024"),
-            DeclareLaunchArgument("output_root_dir", default_value="~/Desktop/robot_arm/data_recording"),
+            DeclareLaunchArgument("output_root_dir", default_value=""),
             OpaqueFunction(function=_build_launch_actions),
         ]
     )

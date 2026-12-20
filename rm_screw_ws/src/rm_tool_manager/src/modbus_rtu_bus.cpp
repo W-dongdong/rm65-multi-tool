@@ -116,7 +116,8 @@ BusResult parse_rtu_response(
   uint16_t expected_quantity,
   uint16_t expected_write_addr,
   const std::vector<uint8_t> & rx_frame,
-  std::vector<uint16_t> * out_data)
+  std::vector<uint16_t> * out_data,
+  int32_t expected_write_value)
 {
   if (rx_frame.size() < 5) {
     return BusResult::failure(BusError::FRAME_ERROR, "RTU response shorter than 5 bytes");
@@ -198,7 +199,15 @@ BusResult parse_rtu_response(
     if (echo_addr != expected_write_addr) {
       return BusResult::failure(BusError::FRAME_ERROR, "Write echo start address mismatch");
     }
-    if (expected_fc == 0x10) {
+    if (expected_fc == 0x05 || expected_fc == 0x06) {
+      if (expected_write_value >= 0) {
+        const uint16_t echo_val =
+          static_cast<uint16_t>((static_cast<uint16_t>(rx_frame[4]) << 8) | rx_frame[5]);
+        if (echo_val != static_cast<uint16_t>(expected_write_value)) {
+          return BusResult::failure(BusError::FRAME_ERROR, "Write echo value mismatch");
+        }
+      }
+    } else if (expected_fc == 0x10) {
       const uint16_t echo_qty =
         static_cast<uint16_t>((static_cast<uint16_t>(rx_frame[4]) << 8) | rx_frame[5]);
       if (echo_qty != expected_quantity) {
@@ -251,6 +260,23 @@ BusResult ModbusRtuBus::initialize()
     return BusResult::failure(BusError::INVALID_ARGUMENT, "Null Modbus transport");
   }
   return transport_->initialize_bus();
+}
+
+BusResult ModbusRtuBus::reset_bus()
+{
+  std::lock_guard<std::mutex> lock(bus_mutex_);
+  if (!transport_) {
+    return BusResult::failure(BusError::INVALID_ARGUMENT, "Null Modbus transport");
+  }
+  return transport_->reset_bus();
+}
+
+bool ModbusRtuBus::wait_idle(int max_wait_ms)
+{
+  if (!transport_) {
+    return true;
+  }
+  return transport_->wait_until_idle(max_wait_ms);
 }
 
 BusResult ModbusRtuBus::execute_with_retry(
@@ -311,7 +337,7 @@ BusResult ModbusRtuBus::execute_with_retry(
         break;
     }
 
-    if (!is_retryable(last_res.error)) {
+    if (!last_res.allow_retry || !is_retryable(last_res.error)) {
       break;
     }
   }
@@ -358,9 +384,13 @@ BusResult ModbusRtuBus::read_holding_register(
 {
   std::vector<uint16_t> regs;
   const BusResult res = read_holding_registers(slave_id, addr, 1, regs);
-  if (res.ok && !regs.empty()) {
-    out_val = regs[0];
+  if (!res.ok) {
+    return res;
   }
+  if (regs.empty()) {
+    return BusResult::failure(BusError::FRAME_ERROR, "Holding register read returned empty");
+  }
+  out_val = regs[0];
   return res;
 }
 

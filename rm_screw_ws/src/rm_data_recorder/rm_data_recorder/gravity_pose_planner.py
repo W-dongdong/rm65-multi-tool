@@ -226,11 +226,32 @@ def update_device_info_gravity_md(
         )
     block = "\n".join(lines) + "\n\n"
 
-    pat = re.compile(rf"###[^\n]*`{re.escape(tool_profile)}`[\s\S]*?(?=### |^## |\Z)", re.MULTILINE)
+    pat = re.compile(
+        rf"^###[^\n]*`{re.escape(tool_profile)}`[\s\S]*?(?=^### |^## |\Z)",
+        re.MULTILINE,
+    )
     if pat.search(text):
         text = pat.sub(block, text, count=1)
     else:
-        text = text.rstrip() + "\n\n" + block
+        sec5 = re.search(r"^## 5\. 重力补偿标定记录[^\n]*\n", text, re.MULTILINE)
+        if sec5:
+            next_h2 = re.search(r"^## ", text[sec5.end():], re.MULTILINE)
+            if next_h2:
+                insert_at = sec5.end() + next_h2.start()
+                before_raw = text[:insert_at].rstrip()
+                marker_m = re.search(r"\n<!--\s*[A-Z0-9_]+\s+BEGIN\s*-->\s*$", before_raw)
+                if marker_m:
+                    insert_at = marker_m.start() + 1
+                    before = text[:insert_at].rstrip()
+                    after = text[insert_at:].lstrip("\n")
+                else:
+                    before = before_raw
+                    after = text[insert_at:].lstrip("\n")
+                text = f"{before}\n\n{block}{after}"
+            else:
+                text = text.rstrip() + "\n\n" + block
+        else:
+            text = text.rstrip() + "\n\n" + block
 
     tmp = p.with_suffix(".md.tmp")
     tmp.write_text(text, encoding="utf-8")

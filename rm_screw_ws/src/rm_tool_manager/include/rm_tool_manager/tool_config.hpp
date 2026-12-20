@@ -11,7 +11,7 @@ namespace rm_tool_manager
 struct BusConfig
 {
   std::string transport_mode{"mock"};
-  int controller_type{4};
+  int controller_type{3};
   int rm_driver_port_type{1};
   int rm_driver_coil_on_value{1};
   bool init_tool_voltage{true};
@@ -22,6 +22,7 @@ struct BusConfig
   int timeout_ms{300};
   int max_retries{2};
   int power_on_boot_delay_ms{1000};
+  int auto_scan_retry_delay_ms{5000};
   double heartbeat_hz{8.0};
   int heartbeat_fail_threshold{3};
 };
@@ -32,11 +33,26 @@ struct CrossModuleSyncConfig
   std::string recorder_service{"/robot_state_aggregator/set_tool_profile"};
   bool enable_orchestrator_sync{true};
   std::string orchestrator_node{"/trajectory_recorder_replayer_node"};
+  bool enable_spacemouse_sync{true};
+  std::string spacemouse_node{"/spacemouse_teleop_node"};
+};
+
+struct WeightDetectionConfig
+{
+  bool enabled{true};
+  std::string force_topic{"/rm_driver/udp_six_force"};
+  double gravity_mps2{9.80665};
+  std::array<double, 3> sensor_force_bias_n{3.51, -6.09, 1.50};
+  int sample_window_size{10};
+  int max_sample_age_ms{1000};
+  bool fallback_without_force_telemetry{false};
+  bool fallback_explicitly_set{false};
+  std::map<std::string, std::array<double, 2>> mass_bands_kg;
 };
 
 struct QuickLinkConfig
 {
-  uint8_t slave_id{1};
+  uint8_t slave_id{83};
   uint16_t coil_lock{0x0000};
   uint16_t coil_power{0x0001};
   uint16_t reg_temp{0x0000};
@@ -65,10 +81,10 @@ struct SuctionConfig
 
 struct GripperConfig
 {
-  uint8_t slave_id{3};
+  uint8_t slave_id{1};
   // "v1_0600": V1.1.1 closed-loop stepper feedback map (0x0601..0x0612).
   // "ctag2f90d_0400": verified CTAG2F90-D servo telemetry map (0x0400..0x041F).
-  std::string feedback_mode{"v1_0600"};
+  std::string feedback_mode{"ctag2f90d_0400"};
   uint16_t reg_enable{0x0100};
   uint16_t reg_target_pos{0x0102};
   uint16_t reg_speed{0x0104};
@@ -89,12 +105,12 @@ struct GripperConfig
   uint16_t reg_alarm{0x0612};
   double pos_units_per_mm{100.0};
   double max_stroke_mm{90.0};
-  double open_position_mm{90.0};
-  double close_position_mm{0.0};
+  double open_position_mm{0.0};
+  double close_position_mm{90.0};
   double empty_close_margin_mm{2.0};
-  int default_speed_pct{50};
-  int default_force_pct{50};
-  int move_timeout_ms{3000};
+  int default_speed_pct{40};
+  int default_force_pct{40};
+  int move_timeout_ms{4000};
   int power_on_calibration_ms{2500};
   int settle_window_ms{250};
   double settle_pos_tol_mm{0.35};
@@ -128,6 +144,8 @@ struct ToolSystemConfig
 {
   BusConfig bus;
   CrossModuleSyncConfig cross_module_sync;
+  WeightDetectionConfig weight_detection;
+  bool auto_scan_allow_screwdriver_fallback{false};
   std::map<std::string, std::array<double, 3>> tcp_offsets_m;
   QuickLinkConfig quicklink;
   SuctionConfig suction;

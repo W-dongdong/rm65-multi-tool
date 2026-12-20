@@ -63,7 +63,7 @@ class DataRecorderClient:
         req.include_depth = bool(include_depth)
         return self._call(req, timeout_sec=timeout_sec)
 
-    def stop_recording(self, timeout_sec: float = 10.0) -> Tuple[bool, str, str]:
+    def stop_recording(self, timeout_sec: float = 20.0) -> Tuple[bool, str, str]:
         req = RecordControl.Request()
         req.start = False
         req.session_name = ""
@@ -76,7 +76,7 @@ class DataRecorderClient:
         session_name: str = "",
         include_depth: bool = False,
         timeout_sec: float = 5.0,
-        stop_timeout_sec: float = 10.0,
+        stop_timeout_sec: float = 20.0,
     ) -> Iterator[str]:
         ok, bag_path, msg = self.start_recording(
             session_name=session_name,

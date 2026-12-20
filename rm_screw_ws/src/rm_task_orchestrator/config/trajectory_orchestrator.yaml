@@ -1,18 +1,41 @@
 trajectory_recorder_replayer_node:
   ros__parameters:
-    output_root_dir: "~/Desktop/robot_arm_dev/trajectories_recording"
-    urdf_path: ""
+    output_root_dir: ''
+    urdf_path: ''
     control_rate_hz: 50.0
     canfd_follow: false
-    max_joint_vel_rad_s: [1.0, 1.0, 1.0, 1.5, 1.5, 1.5]
-    max_joint_acc_rad_s2: [2.0, 2.0, 2.0, 3.0, 3.0, 3.0]
-    max_joint_jerk_rad_s3: [8.0, 8.0, 8.0, 12.0, 12.0, 12.0]
+    max_joint_vel_rad_s:
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.5
+    - 1.5
+    - 1.5
+    max_joint_acc_rad_s2:
+    - 2.0
+    - 2.0
+    - 2.0
+    - 3.0
+    - 3.0
+    - 3.0
+    max_joint_jerk_rad_s3:
+    - 8.0
+    - 8.0
+    - 8.0
+    - 12.0
+    - 12.0
+    - 12.0
     max_linear_vel_m_s: 0.06
     max_linear_acc_m_s2: 0.25
     max_linear_jerk_m_s3: 1.5
-    tool_profile: "none"
-    tcp_offset_xyz: [0.0, 0.0, 0.0]
+    tool_profile: empty_quicklink
+    tcp_offset_xyz:
+    - 0.0
+    - 0.0
+    - 0.073
     enable_safety_height_guard: true
     enable_auto_arch_replan: true
-    min_safe_z_m: 0.02
+    min_safe_z_m: -0.25
     safe_arch_z_m: 0.24
+    max_following_error_rad: 0.35
+    joint_state_timeout_ms: 500.0

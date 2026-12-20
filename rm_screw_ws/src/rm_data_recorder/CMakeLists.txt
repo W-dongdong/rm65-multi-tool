@@ -11,6 +11,7 @@ endif()
 
 find_package(ament_cmake REQUIRED)
 find_package(ament_cmake_python REQUIRED)
+find_package(ament_index_cpp REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
@@ -79,6 +80,7 @@ target_link_libraries(folder_recorder_node
   yaml-cpp
 )
 ament_target_dependencies(folder_recorder_node
+  ament_index_cpp
   rclcpp
   std_msgs
   sensor_msgs
@@ -109,7 +111,9 @@ ament_python_install_package(${PROJECT_NAME})
 
 install(PROGRAMS
   scripts/bag_recorder_node.py
+  scripts/gravity_calib_small_angle.py
   scripts/gravity_calibration_node.py
+  scripts/gravity_subtract.py
   DESTINATION lib/${PROJECT_NAME}
 )
 

@@ -248,8 +248,8 @@
 </div>
 
 <script>
-const STORAGE_KEY = 'rm65_todo_sidebar_v5';
-const OLD_STORAGE_KEY = 'rm65_todo_sidebar_v4';
+const STORAGE_KEY = 'rm65_todo_sidebar_v7';
+const OLD_STORAGE_KEY = 'rm65_todo_sidebar_v6';
 
 const GROUP_META = [
   { id: 'proto', title: '一、摸清每个末端工具的完整协议（4 台）', open: true },
@@ -292,22 +292,22 @@ const DEFAULT_TODOS = [
   {
     id: 'proto-screwdriver',
     group: 'proto',
-    title: '定制电动螺丝刀（ESP32 USB 串口）台架 7 项协议验证',
-    desc: 'CH340 链路与 PING 已通；待按 jetson_screw_proto.md §7 核对：①断电/复位继电器默认断开与 START 极性；②首颗双脉冲 35ms/100ms；③GPIO2 扭力锁存与保持高；④NEXT→延时→ROTATE 3 循环；⑤RUNNING vs TORQUE_LATCHED 停机/断链；⑥挂载/卸载前强制 STOP；⑦启动同步。',
+    title: '定制电动螺丝刀（已烧录 ESP32 固件，不可重刷）台架 7 项验证',
+    desc: 'esp32/esp32.ino 已回退至与实机完全一致的 22cb614 版本；Jetson 侧已修复 1100ms 阻塞双脉冲 NEXT 误判超时的 bug 并暂停脉冲期 PING。待按 jetson_screw_proto.md §7 完成真机台架 7 项验证（无需重烧 MCU）。',
     prio: 'p0',
     tags: ['proto', 'ESP32', 'USB串口'],
     done: false,
-    note: '',
+    note: 'Jetson 侧已兼容已烧录固件并通过 PTY 阻塞单测，待真机台架 7 项验证',
   },
   {
     id: 'auto-detect',
     group: 'bringup',
-    title: '检查并完善末端挂载工具与状态自动检测',
-    desc: '已实现单次自动扫描（开机、闭锁、mount auto、手动 scan 均触发一次）：按「吸盘 ID=9 → 夹爪 ID=1（含 ~2s 自校准宽限）→ ESP32 螺丝刀」顺序识别并自动初始化，同时自动同步六维重力补偿与 tcp_offset_xyz；未锁紧/空锁自动切回 empty_quicklink。',
+    title: '检查并完善末端挂载工具与状态自动检测（RS485 + 重量边界混合）',
+    desc: '已实现单次混合自动扫描（开机、闭锁、mount auto、手动 scan）：吸盘 ID=9 / 夹爪 ID=1（含 ~2.5s 校准重试窗）RS485 主判，六维力姿态无关估重复核（空载 0.30–0.85 / 吸盘 0.85–1.38 / 夹爪 1.38–1.84 / 螺丝刀 1.84–2.45 kg），并自动同步重力补偿、orchestrator 与 SpaceMouse TCP。',
     prio: 'p0',
     tags: ['自动检测', '工具管理'],
     done: true,
-    note: '2026-12-20 真机开机 1.16s 自动识别 suction_evs01 + scan 实测通过',
+    note: '2026-12-20 真机开机 1.5s 自动识别 suction_evs01，实时估重 1.121 kg',
   },
   {
     id: 'kill-rsdev-tm',
@@ -352,42 +352,42 @@ const DEFAULT_TODOS = [
   {
     id: 'orchestrator-flow',
     group: 'bringup',
-    title: '打通 12 孔全自动主工艺流程编排',
-    desc: '在 rm_task_orchestrator 中串联「吸盘取放工件 1 → 回支架换夹爪放工件 2 → 换螺丝刀打 12 孔」，逐工位示教检查点并完成联合验证。',
+    title: '打通 12 孔全自动主工艺流程编排（固定拧螺丝顺序已合入）',
+    desc: '已按 jetson_screw_proto.md 将螺丝刀固定顺序封装进「拧螺丝孔」积木（移至孔上方→送钉延时起转→纯位控直线下探→等扭力到位→保持高电平垂直抬升→可选末孔 STOP），并修复夹爪 open/close/move 参数槽位与 Blockly 高亮 step_id。待真机低速串联验收。',
     prio: 'p1',
-    tags: ['主流程'],
+    tags: ['主流程', 'Blockly'],
     done: false,
-    note: '',
+    note: '代码与离线单测/集成测试就绪，待真机低速验收「吸盘→夹爪→螺丝刀」',
   },
   {
     id: 'sm-latest',
     group: 'opt',
-    title: 'SpaceMouse 改为只读最新一帧 + tcp_offset_xyz 热更新',
-    desc: '替换官方逐帧读队列的 spacenav_node 为 50 Hz drain 循环 C++ 节点；修复 TeleopKinematics::set_config() 修改 tcp_offset_xyz 后未重建 KDL 链的问题，并在 UI 露出工具长度输入框。',
+    title: 'SpaceMouse KDL tcp_offset_xyz 热重建与最新帧保护',
+    desc: '已完成：TeleopKinematics 缓存基础链支持 tcp_offset_xyz 热重建、keep_last(1) 订阅、joy 看门狗、去掉死手松开误发 move_stop_cmd 及自动同步 TCP。可选进阶：替换官方 spacenav_node 为自定义 50 Hz drain 节点。',
     prio: 'normal',
     tags: ['SpaceMouse'],
-    done: false,
-    note: '',
+    done: true,
+    note: '核心修复与热重建已完成并通过单测/集成测试',
   },
   {
     id: 'ui-cpu',
     group: 'opt',
-    title: '降低 rm_debug_ui 的 CPU 占用',
-    desc: '目前 debug_ui_node 高频订阅回调占用约 1 核 CPU，可对 200 Hz 状态回调做节流降负。',
+    title: '降低 rm_debug_ui 的 CPU 占用（后端节流）',
+    desc: '已清理历史 72% CPU 孤儿进程并加入 2.5s 磁盘扫描缓存 + 前端 SSE diff 刷新；后续如需进一步降负，可对 Python 200 Hz 订阅回调做采样节流或改 C++ 桥接。',
     prio: 'normal',
     tags: ['UI', '性能'],
     done: false,
-    note: '',
+    note: '已加磁盘缓存/DOM diff；200Hz 回调仍可进一步节流',
   },
   {
     id: 'git-commit',
     group: 'git',
-    title: '提交并推送 dev 分支至 GitHub',
-    desc: '当前 dev 领先远端 5 个 screw_fix 合并提交 + 本地改动（4 套重力标定、螺丝刀 UI 专页、三代解包修复、小幅度标定脚本、文档更新）。确认后打包提交推送（排除轨迹录制和会话目录）。',
+    title: '提交并推送方案 B 全量冲突修复与 Blockly UI 至 GitHub',
+    desc: '修复前快照已提交并推送 origin/dev (22cb614)。当前全量冲突修复、混合工具识别、分段执行引擎与离线 Blockly UI 待你浏览器验收后提交推送。',
     prio: 'p1',
     tags: ['Git'],
     done: false,
-    note: '',
+    note: '基线快照 22cb614 已推送 origin/dev',
   },
   {
     id: 'end-cleanup',
@@ -416,7 +416,7 @@ function loadState() {
       const oldParsed = JSON.parse(oldRaw);
       if (oldParsed && Array.isArray(oldParsed.todos)) {
         const merged = JSON.parse(JSON.stringify(DEFAULT_TODOS));
-        const overrideIds = new Set(['cameras-recorder', 'tcp-caliper', 'remove-temp-bypass', 'proto-gripper', 'proto-quicklink', 'proto-suction', 'kill-rsdev-tm', 'auto-detect']);
+        const overrideIds = new Set(['proto-screwdriver', 'orchestrator-flow']);
         const oldMap = new Map(oldParsed.todos.map(t => [t.id, t]));
         merged.forEach(t => {
           if (!overrideIds.has(t.id) && oldMap.has(t.id)) {

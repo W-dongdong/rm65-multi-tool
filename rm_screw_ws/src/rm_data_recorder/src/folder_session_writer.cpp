@@ -25,6 +25,53 @@ namespace
 
 constexpr std::size_t kCsvStreamBufBytes = 65536;
 
+bool atomic_write_text(const fs::path & target, const std::string & content)
+{
+  const fs::path tmp_path = target.string() + ".tmp";
+  std::error_code ec;
+  {
+    std::ofstream ofs(tmp_path, std::ios::out | std::ios::trunc | std::ios::binary);
+    if (!ofs.is_open()) {
+      return false;
+    }
+    ofs.write(content.data(), static_cast<std::streamsize>(content.size()));
+    ofs.flush();
+    if (!ofs.good()) {
+      ofs.close();
+      fs::remove(tmp_path, ec);
+      return false;
+    }
+  }
+  fs::rename(tmp_path, target, ec);
+  if (ec) {
+    std::error_code rm_ec;
+    fs::remove(tmp_path, rm_ec);
+    return false;
+  }
+  return true;
+}
+
+bool valid_image_buffer(
+  uint32_t width,
+  uint32_t height,
+  std::size_t bpp,
+  std::size_t step_bytes,
+  std::size_t data_size)
+{
+  if (width == 0 || height == 0 || bpp == 0) {
+    return false;
+  }
+  const std::size_t min_row_bytes = static_cast<std::size_t>(width) * bpp;
+  if (step_bytes != 0 && step_bytes < min_row_bytes) {
+    return false;
+  }
+  const std::size_t row_bytes = (step_bytes != 0) ? step_bytes : min_row_bytes;
+  if (static_cast<std::size_t>(height) > std::numeric_limits<std::size_t>::max() / row_bytes) {
+    return false;
+  }
+  return data_size >= static_cast<std::size_t>(height) * row_bytes;
+}
+
 void update_stream_stats(
   StreamSummary & summary,
   const std::string & stream_key,
@@ -160,9 +207,7 @@ FolderSessionWriter::FolderSessionWriter(const FolderWriterConfig & config)
 
 FolderSessionWriter::~FolderSessionWriter()
 {
-  if (is_recording()) {
-    stop_session();
-  }
+  stop_session();
 }
 
 double FolderSessionWriter::free_disk_gb() const
@@ -182,11 +227,14 @@ std::tuple<bool, std::string, std::string> FolderSessionWriter::start_session(
   const SessionStartMeta & meta)
 {
   std::lock_guard<std::mutex> lock(state_mutex_);
-  if (is_recording_) {
+  if (state_ == WriterState::kRecording) {
     return {
       false,
       session_dir_,
       "Already recording session '" + session_name_ + "' at " + session_dir_};
+  }
+  if (state_ == WriterState::kStopping) {
+    return {false, session_dir_, "Previous recording session is still stopping"};
   }
 
   const double free_gb = free_disk_gb();
@@ -243,39 +291,57 @@ std::tuple<bool, std::string, std::string> FolderSessionWriter::start_session(
 
   write_session_meta("recording", "", 0.0, {});
 
-  is_recording_ = true;
-  csv_worker_ = std::thread(&FolderSessionWriter::csv_worker_loop, this);
-  image_worker_ = std::thread(&FolderSessionWriter::image_worker_loop, this);
+  state_ = WriterState::kRecording;
+  const std::string active_dir = session_dir_;
+  csv_worker_ = std::thread(&FolderSessionWriter::csv_worker_loop, this, active_dir);
+  image_worker_ = std::thread(&FolderSessionWriter::image_worker_loop, this, active_dir);
 
-  return {true, session_dir_, "Recording started"};
+  return {true, active_dir, "Recording started"};
 }
 
 std::tuple<bool, std::string, std::string> FolderSessionWriter::stop_session()
 {
-  std::lock_guard<std::mutex> lock(state_mutex_);
-  if (!is_recording_) {
-    return {false, "", "No active recording session"};
+  std::thread csv_thread;
+  std::thread image_thread;
+  std::string finished_dir;
+  int64_t start_mono_copy = 0;
+
+  // RECORDING -> STOPPING under state_mutex_, then release state_mutex_ before joining workers.
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    if (state_ != WriterState::kRecording) {
+      return {
+        false,
+        "",
+        state_ == WriterState::kStopping ? "Recording is already stopping" : "No active recording session"};
+    }
+    state_ = WriterState::kStopping;
+    finished_dir = session_dir_;
+    start_mono_copy = start_mono_ns_;
+
+    {
+      std::lock_guard<std::mutex> csv_lock(csv_mutex_);
+      csv_accepting_ = false;
+      csv_worker_stop_ = true;
+    }
+    {
+      std::lock_guard<std::mutex> img_lock(image_mutex_);
+      image_accepting_ = false;
+      image_worker_stop_ = true;
+    }
+
+    csv_thread = std::move(csv_worker_);
+    image_thread = std::move(image_worker_);
   }
 
-  {
-    std::lock_guard<std::mutex> csv_lock(csv_mutex_);
-    csv_accepting_ = false;
-    csv_worker_stop_ = true;
-  }
   csv_cv_.notify_all();
-
-  {
-    std::lock_guard<std::mutex> img_lock(image_mutex_);
-    image_accepting_ = false;
-    image_worker_stop_ = true;
-  }
   image_cv_.notify_all();
 
-  if (csv_worker_.joinable()) {
-    csv_worker_.join();
+  if (csv_thread.joinable()) {
+    csv_thread.join();
   }
-  if (image_worker_.joinable()) {
-    image_worker_.join();
+  if (image_thread.joinable()) {
+    image_thread.join();
   }
 
   const auto now_sys = std::chrono::system_clock::now();
@@ -283,14 +349,15 @@ std::tuple<bool, std::string, std::string> FolderSessionWriter::stop_session()
   const int64_t stop_mono_ns =
     std::chrono::duration_cast<std::chrono::nanoseconds>(now_mono.time_since_epoch()).count();
   const double duration_sec =
-    std::max(0.0, static_cast<double>(stop_mono_ns - start_mono_ns_) * 1e-9);
+    std::max(0.0, static_cast<double>(stop_mono_ns - start_mono_copy) * 1e-9);
   const std::string stop_iso = format_iso_local_time(now_sys);
 
   auto merged_streams = snapshot_streams();
-  write_session_meta("stopped", stop_iso, duration_sec, merged_streams);
-
-  const std::string finished_dir = session_dir_;
-  is_recording_ = false;
+  {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    write_session_meta("stopped", stop_iso, duration_sec, merged_streams);
+    state_ = WriterState::kIdle;
+  }
 
   std::ostringstream oss;
   oss << std::fixed << std::setprecision(2) << "Recording stopped (" << duration_sec << "s)";
@@ -376,38 +443,30 @@ void FolderSessionWriter::save_camera_info_once(
   bool is_depth,
   const std::string & yaml_content)
 {
-  if (!is_recording()) {
-    return;
-  }
-  if (is_depth && !active_include_depth()) {
-    return;
-  }
   const std::string key = cam_name + (is_depth ? "_depth" : "_rgb");
-  {
-    std::lock_guard<std::mutex> cinfo_lock(cam_info_mutex_);
-    if (camera_info_written_[key]) {
-      return;
-    }
-    camera_info_written_[key] = true;
-  }
-
-  const std::string dir_str = session_dir();
-  if (dir_str.empty()) {
+  // Hold state_mutex_ for this rare one-shot write to prevent TOCTOU races with stop_session().
+  std::lock_guard<std::mutex> state_lock(state_mutex_);
+  if (state_ != WriterState::kRecording || session_dir_.empty()) {
     return;
   }
-  fs::path info_path =
-    fs::path(dir_str) / (cam_name + (is_depth ? "_depth_camera_info.yaml" : "_rgb_camera_info.yaml"));
-  std::ofstream ofs(info_path, std::ios::out | std::ios::trunc);
-  if (ofs.is_open()) {
-    ofs << yaml_content;
-    ofs.flush();
+  if (is_depth && !active_include_depth_) {
+    return;
+  }
+  std::lock_guard<std::mutex> cinfo_lock(cam_info_mutex_);
+  if (camera_info_written_[key]) {
+    return;
+  }
+  const fs::path info_path =
+    fs::path(session_dir_) / (cam_name + (is_depth ? "_depth_camera_info.yaml" : "_rgb_camera_info.yaml"));
+  if (atomic_write_text(info_path, yaml_content)) {
+    camera_info_written_[key] = true;
   }
 }
 
 bool FolderSessionWriter::is_recording() const
 {
   std::lock_guard<std::mutex> lock(state_mutex_);
-  return is_recording_;
+  return state_ == WriterState::kRecording;
 }
 
 std::string FolderSessionWriter::session_dir() const
@@ -431,7 +490,7 @@ bool FolderSessionWriter::active_include_depth() const
 double FolderSessionWriter::current_duration_sec() const
 {
   std::lock_guard<std::mutex> lock(state_mutex_);
-  if (!is_recording_) {
+  if (state_ != WriterState::kRecording) {
     return 0.0;
   }
   const int64_t now_mono = std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -470,11 +529,12 @@ std::map<std::string, StreamSummary> FolderSessionWriter::snapshot_streams() con
   return merged;
 }
 
-void FolderSessionWriter::csv_worker_loop()
+void FolderSessionWriter::csv_worker_loop(std::string active_session_dir)
 {
   std::unordered_map<std::string, OpenCsvFile> open_files;
   auto last_flush = std::chrono::steady_clock::now();
   const auto flush_interval = std::chrono::milliseconds(std::max(50, config_.flush_interval_ms));
+  const fs::path session_root(active_session_dir);
 
   while (true) {
     std::vector<CsvTask> batch;
@@ -495,28 +555,36 @@ void FolderSessionWriter::csv_worker_loop()
       for (const auto & task : batch) {
         auto it = open_files.find(task.stream_key);
         if (it == open_files.end()) {
-          fs::path csv_path = fs::path(session_dir_) / (task.stream_key + "_data.csv");
+          fs::path csv_path = session_root / (task.stream_key + "_data.csv");
 
           OpenCsvFile entry;
           entry.buffer.resize(kCsvStreamBufBytes);
           entry.stream = std::make_unique<std::ofstream>();
           entry.stream->rdbuf()->pubsetbuf(entry.buffer.data(), static_cast<std::streamsize>(entry.buffer.size()));
           entry.stream->open(csv_path, std::ios::out | std::ios::app);
-          if (entry.stream->is_open()) {
+          if (entry.stream->is_open() && entry.stream->good()) {
             *(entry.stream) << task.csv_header << '\n';
           }
           it = open_files.emplace(task.stream_key, std::move(entry)).first;
         }
 
-        if (it->second.stream && it->second.stream->is_open()) {
+        bool wrote_row = false;
+        if (it->second.stream && it->second.stream->is_open() && it->second.stream->good()) {
           *(it->second.stream) << task.csv_line << '\n';
+          wrote_row = it->second.stream->good();
         }
-        update_stream_stats(
-          it->second.summary,
-          task.stream_key,
-          task.topic,
-          task.recv_wall_ns,
-          task.recv_mono_ns);
+        if (wrote_row) {
+          update_stream_stats(
+            it->second.summary,
+            task.stream_key,
+            task.topic,
+            task.recv_wall_ns,
+            task.recv_mono_ns);
+        } else {
+          std::lock_guard<std::mutex> lock(csv_mutex_);
+          csv_dropped_[task.stream_key] += 1;
+          total_dropped_.fetch_add(1, std::memory_order_relaxed);
+        }
       }
 
       std::lock_guard<std::mutex> lock(csv_mutex_);
@@ -528,7 +596,7 @@ void FolderSessionWriter::csv_worker_loop()
     const auto now = std::chrono::steady_clock::now();
     if ((now - last_flush) >= flush_interval) {
       for (auto & kv : open_files) {
-        if (kv.second.stream && kv.second.stream->is_open()) {
+        if (kv.second.stream && kv.second.stream->is_open() && kv.second.stream->good()) {
           kv.second.stream->flush();
         }
       }
@@ -548,11 +616,12 @@ void FolderSessionWriter::csv_worker_loop()
   }
 }
 
-void FolderSessionWriter::image_worker_loop()
+void FolderSessionWriter::image_worker_loop(std::string active_session_dir)
 {
   std::unordered_map<std::string, OpenCsvFile> ts_files;
   auto last_flush = std::chrono::steady_clock::now();
   const auto flush_interval = std::chrono::milliseconds(std::max(50, config_.flush_interval_ms));
+  const fs::path session_root(active_session_dir);
 
   while (true) {
     std::vector<ImageTask> batch;
@@ -570,15 +639,16 @@ void FolderSessionWriter::image_worker_loop()
     }
 
     for (auto & task : batch) {
+      const std::string stream_key = task.cam_name + (task.is_depth ? "_depth" : "_rgb");
       if (task.width == 0 || task.height == 0 || task.data.empty()) {
+        std::lock_guard<std::mutex> lock(image_mutex_);
+        image_dropped_[stream_key] += 1;
+        total_dropped_.fetch_add(1, std::memory_order_relaxed);
         continue;
       }
-      const std::string stream_key = task.cam_name + (task.is_depth ? "_depth" : "_rgb");
       const std::string sub_folder = stream_key;
       const std::string ts_csv_name = sub_folder + "_timestamps.csv";
-
-      fs::path session_root(session_dir_);
-      fs::path img_dir = session_root / sub_folder;
+      const fs::path img_dir = session_root / sub_folder;
 
       auto it = ts_files.find(stream_key);
       if (it == ts_files.end()) {
@@ -589,7 +659,7 @@ void FolderSessionWriter::image_worker_loop()
         entry.stream = std::make_unique<std::ofstream>();
         entry.stream->rdbuf()->pubsetbuf(entry.buffer.data(), static_cast<std::streamsize>(entry.buffer.size()));
         entry.stream->open(session_root / ts_csv_name, std::ios::out | std::ios::app);
-        if (entry.stream->is_open()) {
+        if (entry.stream->is_open() && entry.stream->good()) {
           *(entry.stream) << "frame_idx,recv_wall_ns,recv_mono_ns,header_stamp_ns,filename\n";
         }
         it = ts_files.emplace(stream_key, std::move(entry)).first;
@@ -599,63 +669,86 @@ void FolderSessionWriter::image_worker_loop()
       std::string fname;
       const std::size_t step_bytes = task.step > 0 ? static_cast<std::size_t>(task.step) : 0;
 
-      if (!task.is_depth) {
-        fname = format_frame_filename(task.frame_idx, task.recv_wall_ns, ".jpg");
-        const fs::path out_path = img_dir / fname;
-        const std::vector<int> jpg_params{cv::IMWRITE_JPEG_QUALITY, config_.jpeg_quality};
+      try {
+        if (!task.is_depth) {
+          fname = format_frame_filename(task.frame_idx, task.recv_wall_ns, ".jpg");
+          const fs::path out_path = img_dir / fname;
+          const std::vector<int> jpg_params{cv::IMWRITE_JPEG_QUALITY, config_.jpeg_quality};
 
-        if (task.encoding == "rgb8" && task.data.size() >= static_cast<std::size_t>(task.height) * std::max<std::size_t>(step_bytes, static_cast<std::size_t>(task.width) * 3)) {
-          cv::Mat rgb(static_cast<int>(task.height), static_cast<int>(task.width), CV_8UC3, task.data.data(), step_bytes);
-          cv::Mat bgr;
-          cv::cvtColor(rgb, bgr, cv::COLOR_RGB2BGR);
-          wrote_image = cv::imwrite(out_path.string(), bgr, jpg_params);
-        } else if (task.encoding == "bgr8" && task.data.size() >= static_cast<std::size_t>(task.height) * std::max<std::size_t>(step_bytes, static_cast<std::size_t>(task.width) * 3)) {
-          cv::Mat bgr(static_cast<int>(task.height), static_cast<int>(task.width), CV_8UC3, task.data.data(), step_bytes);
-          wrote_image = cv::imwrite(out_path.string(), bgr, jpg_params);
-        } else if (task.encoding == "mono8" && task.data.size() >= static_cast<std::size_t>(task.height) * std::max<std::size_t>(step_bytes, static_cast<std::size_t>(task.width))) {
-          cv::Mat gray(static_cast<int>(task.height), static_cast<int>(task.width), CV_8UC1, task.data.data(), step_bytes);
-          wrote_image = cv::imwrite(out_path.string(), gray, jpg_params);
-        }
-      } else {
-        fname = format_frame_filename(task.frame_idx, task.recv_wall_ns, ".png");
-        const fs::path out_path = img_dir / fname;
-        const std::vector<int> png_params{cv::IMWRITE_PNG_COMPRESSION, config_.png_compression};
+          if (task.encoding == "rgb8" &&
+              valid_image_buffer(task.width, task.height, 3, step_bytes, task.data.size()))
+          {
+            cv::Mat rgb(
+              static_cast<int>(task.height), static_cast<int>(task.width),
+              CV_8UC3, task.data.data(), step_bytes);
+            cv::Mat bgr;
+            cv::cvtColor(rgb, bgr, cv::COLOR_RGB2BGR);
+            wrote_image = cv::imwrite(out_path.string(), bgr, jpg_params);
+          } else if (task.encoding == "bgr8" &&
+                     valid_image_buffer(task.width, task.height, 3, step_bytes, task.data.size()))
+          {
+            cv::Mat bgr(
+              static_cast<int>(task.height), static_cast<int>(task.width),
+              CV_8UC3, task.data.data(), step_bytes);
+            wrote_image = cv::imwrite(out_path.string(), bgr, jpg_params);
+          } else if (task.encoding == "mono8" &&
+                     valid_image_buffer(task.width, task.height, 1, step_bytes, task.data.size()))
+          {
+            cv::Mat gray(
+              static_cast<int>(task.height), static_cast<int>(task.width),
+              CV_8UC1, task.data.data(), step_bytes);
+            wrote_image = cv::imwrite(out_path.string(), gray, jpg_params);
+          }
+        } else {
+          fname = format_frame_filename(task.frame_idx, task.recv_wall_ns, ".png");
+          const fs::path out_path = img_dir / fname;
+          const std::vector<int> png_params{cv::IMWRITE_PNG_COMPRESSION, config_.png_compression};
 
-        if ((task.encoding == "16UC1" || task.encoding == "mono16") &&
-            task.data.size() >= static_cast<std::size_t>(task.height) * std::max<std::size_t>(step_bytes, static_cast<std::size_t>(task.width) * 2))
-        {
-          cv::Mat depth_u16(static_cast<int>(task.height), static_cast<int>(task.width), CV_16UC1, task.data.data(), step_bytes);
-          wrote_image = cv::imwrite(out_path.string(), depth_u16, png_params);
-        } else if (task.encoding == "32FC1" &&
-                   task.data.size() >= static_cast<std::size_t>(task.height) * std::max<std::size_t>(step_bytes, static_cast<std::size_t>(task.width) * 4))
-        {
-          cv::Mat depth_f32(static_cast<int>(task.height), static_cast<int>(task.width), CV_32FC1, task.data.data(), step_bytes);
-          cv::Mat depth_u16(static_cast<int>(task.height), static_cast<int>(task.width), CV_16UC1);
-          for (int r = 0; r < depth_f32.rows; ++r) {
-            const float * src_row = depth_f32.ptr<float>(r);
-            uint16_t * dst_row = depth_u16.ptr<uint16_t>(r);
-            for (int c = 0; c < depth_f32.cols; ++c) {
-              const float v_mm = src_row[c] * 1000.0f;
-              if (std::isfinite(v_mm) && v_mm > 0.0f) {
-                dst_row[c] = v_mm >= 65535.0f ? 65535 : static_cast<uint16_t>(std::llround(v_mm));
-              } else {
-                dst_row[c] = 0;
+          if ((task.encoding == "16UC1" || task.encoding == "mono16") &&
+              valid_image_buffer(task.width, task.height, 2, step_bytes, task.data.size()))
+          {
+            cv::Mat depth_u16(
+              static_cast<int>(task.height), static_cast<int>(task.width),
+              CV_16UC1, task.data.data(), step_bytes);
+            wrote_image = cv::imwrite(out_path.string(), depth_u16, png_params);
+          } else if (task.encoding == "32FC1" &&
+                     valid_image_buffer(task.width, task.height, 4, step_bytes, task.data.size()))
+          {
+            cv::Mat depth_f32(
+              static_cast<int>(task.height), static_cast<int>(task.width),
+              CV_32FC1, task.data.data(), step_bytes);
+            cv::Mat depth_u16(static_cast<int>(task.height), static_cast<int>(task.width), CV_16UC1);
+            for (int r = 0; r < depth_f32.rows; ++r) {
+              const float * src_row = depth_f32.ptr<float>(r);
+              uint16_t * dst_row = depth_u16.ptr<uint16_t>(r);
+              for (int c = 0; c < depth_f32.cols; ++c) {
+                const float v_mm = src_row[c] * 1000.0f;
+                if (std::isfinite(v_mm) && v_mm > 0.0f) {
+                  dst_row[c] = v_mm >= 65535.0f ? 65535 : static_cast<uint16_t>(std::llround(v_mm));
+                } else {
+                  dst_row[c] = 0;
+                }
               }
             }
+            wrote_image = cv::imwrite(out_path.string(), depth_u16, png_params);
           }
-          wrote_image = cv::imwrite(out_path.string(), depth_u16, png_params);
         }
+      } catch (const cv::Exception &) {
+        wrote_image = false;
       }
 
-      if (wrote_image) {
-        if (it->second.stream && it->second.stream->is_open()) {
-          *(it->second.stream)
-            << task.frame_idx << ','
-            << task.recv_wall_ns << ','
-            << task.recv_mono_ns << ','
-            << task.header_stamp_ns << ','
-            << sub_folder << '/' << fname << '\n';
-        }
+      bool wrote_ts = false;
+      if (wrote_image && it->second.stream && it->second.stream->is_open() && it->second.stream->good()) {
+        *(it->second.stream)
+          << task.frame_idx << ','
+          << task.recv_wall_ns << ','
+          << task.recv_mono_ns << ','
+          << task.header_stamp_ns << ','
+          << sub_folder << '/' << fname << '\n';
+        wrote_ts = it->second.stream->good();
+      }
+
+      if (wrote_image && wrote_ts) {
         update_stream_stats(
           it->second.summary,
           stream_key,
@@ -679,7 +772,7 @@ void FolderSessionWriter::image_worker_loop()
     const auto now = std::chrono::steady_clock::now();
     if ((now - last_flush) >= flush_interval) {
       for (auto & kv : ts_files) {
-        if (kv.second.stream && kv.second.stream->is_open()) {
+        if (kv.second.stream && kv.second.stream->is_open() && kv.second.stream->good()) {
           kv.second.stream->flush();
         }
       }
@@ -773,12 +866,8 @@ void FolderSessionWriter::write_session_meta(
 
   out << YAML::EndMap;
 
-  fs::path meta_path = fs::path(session_dir_) / "session_meta.yaml";
-  std::ofstream ofs(meta_path, std::ios::out | std::ios::trunc);
-  if (ofs.is_open()) {
-    ofs << out.c_str() << '\n';
-    ofs.flush();
-  }
+  const fs::path meta_path = fs::path(session_dir_) / "session_meta.yaml";
+  atomic_write_text(meta_path, std::string(out.c_str()) + "\n");
 }
 
 }  // namespace rm_data_recorder

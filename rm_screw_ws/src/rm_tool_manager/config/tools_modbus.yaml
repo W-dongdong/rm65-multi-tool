@@ -11,6 +11,7 @@ bus:
   timeout_ms: 300
   max_retries: 2
   power_on_boot_delay_ms: 1000
+  auto_scan_retry_delay_ms: 5000
   heartbeat_hz: 8.0
   heartbeat_fail_threshold: 3
 cross_module_sync:
@@ -18,6 +19,32 @@ cross_module_sync:
   recorder_service: /robot_state_aggregator/set_tool_profile
   enable_orchestrator_sync: true
   orchestrator_node: /trajectory_recorder_replayer_node
+  enable_spacemouse_sync: true
+  spacemouse_node: /spacemouse_teleop_node
+weight_detection:
+  enabled: true
+  force_topic: /rm_driver/udp_six_force
+  gravity_mps2: 9.80665
+  sensor_force_bias_n:
+  - 3.51
+  - -6.09
+  - 1.50
+  sample_window_size: 10
+  max_sample_age_ms: 1000
+  fallback_without_force_telemetry: false
+  mass_bands_kg:
+    empty_quicklink:
+    - 0.30
+    - 0.85
+    suction_evs01:
+    - 0.85
+    - 1.38
+    gripper_90d:
+    - 1.38
+    - 1.84
+    screwdriver:
+    - 1.84
+    - 2.45
 tcp_offsets_m:
   empty_quicklink:
   - 0.0

@@ -55,6 +55,7 @@ add_executable(trajectory_recorder_replayer_node
 )
 target_link_libraries(trajectory_recorder_replayer_node
   scurve_trajectory_planner
+  yaml-cpp
 )
 ament_target_dependencies(trajectory_recorder_replayer_node
   rclcpp

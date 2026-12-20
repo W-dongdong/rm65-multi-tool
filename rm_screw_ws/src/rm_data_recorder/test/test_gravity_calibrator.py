@@ -227,3 +227,41 @@ def test_known_bias_small_angle_recovery():
     assert abs(res.mass_kg - 2.1) < 0.02, res.mass_kg
     assert np.allclose(res.com_sensor, com_true, atol=0.003), res.com_sensor
     assert res.condition_number_torque < 20.0, res.condition_number_torque
+
+
+def test_update_device_info_gravity_md_inserts_inside_section_5(tmp_path):
+    from rm_data_recorder.gravity_calibrator import CalibrationResult
+    from rm_data_recorder.gravity_pose_planner import update_device_info_gravity_md
+
+    md = tmp_path / "HARDWARE_DEVICE_INFO.md"
+    md.write_text(
+        "# Test\n\n"
+        "## 5. 重力补偿标定记录\n\n"
+        "### `suction_evs01` — existing\n"
+        "Note mentioning inline ### `screwdriver` should not match\n\n"
+        "<!-- SCREWDRIVER_ESP32 BEGIN -->\n"
+        "## 6. 定制电动螺丝刀\n"
+        "sec6 body\n",
+        encoding="utf-8",
+    )
+    res = CalibrationResult(
+        force_bias=[1.0, 2.0, 3.0],
+        gravity_base=[0.0, 0.0, -20.0],
+        com_sensor=[0.0, 0.0, 0.08],
+        torque_bias=[0.0, 0.0, 0.0],
+        mass_kg=2.04,
+        residual_force_rms=0.20,
+        residual_torque_rms=0.05,
+        condition_number_force=4.0,
+        condition_number_torque=12.0,
+        pose_count=7,
+        passed=True,
+        message="PASSED",
+    )
+    update_device_info_gravity_md(str(md), "screwdriver", res)
+    content = md.read_text(encoding="utf-8")
+    idx_new = content.index("### `screwdriver` —")
+    idx_marker = content.index("<!-- SCREWDRIVER_ESP32 BEGIN -->")
+    idx_sec6 = content.index("## 6. 定制电动螺丝刀")
+    assert idx_new < idx_marker < idx_sec6
+    assert "Note mentioning inline ### `screwdriver` should not match" in content

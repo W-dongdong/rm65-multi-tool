@@ -5,11 +5,12 @@ spacemouse_teleop_node:
     control_frame: base
     control_rate_hz: 50.0
     canfd_follow: false
-    watchdog_timeout_ms: 150
+    watchdog_timeout_ms: 150.0
+    joint_state_timeout_ms: 500.0
     require_deadman: true
     deadman_button_index: 0
     waypoint_button_index: 1
-    waypoints_file: ~/Desktop/robot_arm_dev/config/taught_waypoints.yaml
+    waypoints_file: ''
     axis_map:
     - 0
     - 1
@@ -18,20 +19,20 @@ spacemouse_teleop_node:
     - 4
     - 5
     axis_signs:
-    - 1
-    - 1
-    - 1
-    - 1
-    - 1
-    - 1
-    deadzone: 0.35
-    curve_exponent: 1.6
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    - 1.0
+    deadzone: 0.8
+    curve_exponent: 2.9
     alpha_up: 0.25
     alpha_down: 0.7
     max_linear_vel_m_s: 0.25
-    max_angular_vel_rad_s: 1
-    speed_scale: 1
-    min_z_m: 0.05
+    max_angular_vel_rad_s: 1.0
+    speed_scale: 1.0
+    min_z_m: 0.01
     joint_limit_margin_rad: 0.05
     sigma_stop: 0.015
     sigma_warn: 0.05

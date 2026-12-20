@@ -24,6 +24,7 @@ from rm_data_recorder.gravity_pose_planner import (
     generate_safe_wrist_poses,
     update_device_info_gravity_md,
 )
+from rm_data_recorder.paths import resolve_repo_root
 from rm_ros_interfaces.msg import Movej
 from rm_screw_interfaces.msg import SyncedRobotState
 from rm_screw_interfaces.srv import SetToolProfile
@@ -39,11 +40,10 @@ class GravityCalibrationNode(Node):
 
         share_dir = get_package_share_directory("rm_data_recorder")
         default_poses = os.path.join(share_dir, "config", "gravity_calib_poses.yaml")
-        src_params = os.path.expanduser(
-            "~/Desktop/robot_arm_dev/rm_screw_ws/src/rm_data_recorder/config/gravity_comp_params.yaml"
-        )
+        repo_root = resolve_repo_root()
+        src_params = str(repo_root / "rm_screw_ws/src/rm_data_recorder/config/gravity_comp_params.yaml")
         default_params = src_params if os.path.exists(src_params) else os.path.join(share_dir, "config", "gravity_comp_params.yaml")
-        default_md = os.path.expanduser("~/Desktop/robot_arm_dev/docs/HARDWARE_DEVICE_INFO.md")
+        default_md = str(repo_root / "docs/HARDWARE_DEVICE_INFO.md")
 
         self.declare_parameter("tool_profile", "empty_quicklink")
         self.declare_parameter("poses_file", default_poses)
@@ -116,7 +116,8 @@ class GravityCalibrationNode(Node):
                 self._collected_torques.append([f[3], f[4], f[5]])
 
     def _on_movej_result(self, msg: Bool) -> None:
-        self._movej_ok = bool(msg.data)
+        with self._lock:
+            self._movej_ok = bool(msg.data)
         self._movej_event.set()
 
     def _spin_sleep(self, duration_sec: float) -> None:
@@ -134,8 +135,10 @@ class GravityCalibrationNode(Node):
             has_res_pub = self.count_publishers("/rm_driver/movej_result") > 0
             if has_state and has_cmd_sub and has_res_pub:
                 break
+        with self._lock:
+            has_state_now = self._latest_state is not None
         self.get_logger().info(
-            f"DDS ready: state={self._latest_state is not None}, "
+            f"DDS ready: state={has_state_now}, "
             f"movej_cmd_subs={self._movej_pub.get_subscription_count()}, "
             f"movej_res_pubs={self.count_publishers('/rm_driver/movej_result')}"
         )
@@ -146,7 +149,7 @@ class GravityCalibrationNode(Node):
     def _move_to_pose(self, joints_rad: List[float], speed_percent: int) -> bool:
         with self._lock:
             st = self._latest_state
-        if st is not None and len(st.joint_positions) == 6:
+        if st is not None and st.joint_positions_valid and len(st.joint_positions) == 6:
             diffs = [abs(float(st.joint_positions[i]) - float(joints_rad[i])) for i in range(6)]
             if all(np.isfinite(d) for d in diffs) and max(diffs) < 0.02:
                 self.get_logger().info(
@@ -154,7 +157,8 @@ class GravityCalibrationNode(Node):
                 )
                 return True
         self._movej_event.clear()
-        self._movej_ok = False
+        with self._lock:
+            self._movej_ok = False
         cmd = Movej()
         cmd.joint = [float(v) for v in joints_rad]
         cmd.speed = int(max(1, min(100, speed_percent)))
@@ -170,7 +174,9 @@ class GravityCalibrationNode(Node):
                 return False
             rclpy.spin_once(self, timeout_sec=0.05)
 
-        if not self._movej_ok:
+        with self._lock:
+            movej_ok = self._movej_ok
+        if not movej_ok:
             self.get_logger().error("MoveJ reported failure (movej_result=false)")
             return False
         return True
@@ -218,7 +224,7 @@ class GravityCalibrationNode(Node):
             with self._lock:
                 st = self._latest_state
             anchor = (0.0, 17.0, 10.0)
-            if st is not None and len(st.joint_positions) == 6 and all(np.isfinite(x) for x in st.joint_positions[:3]):
+            if st is not None and st.joint_positions_valid and len(st.joint_positions) == 6 and all(np.isfinite(x) for x in st.joint_positions[:3]):
                 j1, j2, j3 = [math.degrees(float(x)) for x in st.joint_positions[:3]]
                 # Anchor around current high-altitude pose when already raised; otherwise use safe default
                 if st.end_effector_pose_valid and st.end_effector_pose.position.z >= self.min_flange_z_m:

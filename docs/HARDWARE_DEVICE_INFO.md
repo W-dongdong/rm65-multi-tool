@@ -104,6 +104,11 @@
 - **单次 `lock` (`05H 0x0000=1`) 实测**：耗时 **`663.4 ms`**（远大于原先 `bus.timeout_ms: 300 ms` 与 `rm_set_modbus_mode(timeout=3)` 的 `300 ms`），手册注明 `05H` 机械动作完成后才回包，导致 `rm_driver` 返回 `error code 1`。
 - **修复**：已将 `rm_set_modbus_mode` 超时改为 `20`（`2.0 s`），并将 `QuickLinkL2Driver::lock()`/`unlock()` 改为单次 **`3.0 s`** 不盲目重试（`set_power()` 为 `1.2 s`）；待用户确认贴合快换面后重测 `闭锁 → 开锁 → 闭锁`。
 
+#### 急停后 RS485 失联定位与软复位修复（`2026-12-20 05:00~05:12`）
+- **实测现象**：Web 急停触发后，即使清空 `rm_driver` 队列，三代控制器仍对单帧 `01H`/`03H` 持续返回 `error code -2`（`1.04 s` 超时），说明控制器内部 Modbus-RTU 状态机卡死；下发一次纯软件复位 `close_controller_rtu_modbus_cmd(1)`（`0.30 s` → `True`）+ `set_controller_rs485_mode_cmd(1, 115200, 20)`（`0.22 s` → `True`）即立刻恢复（`01H` `0.05 s`，`03H` `0.06 s`，无需断 24V 或重启控制箱）。
+- **底层隐患（`rm_driver.cpp` `sub_opt2` 共享组）**：`move_stop_cmd`、`set_tool_voltage_cmd` 与全部 Modbus-RTU 读写话题共用同一个 `MutuallyExclusive` 回调组 `sub_opt2`（`ParametersQoS` 队列深度 1000），一旦心跳持续超时就会同时堵塞急停与快换控制；`close_controller_rtu_modbus_cmd` / `set_controller_rs485_mode_cmd` 位于独立的 `sub_opt5`。
+- **修复与实机复核**：已将 `RmDriverModbusTransport` 改为全局 `sub_opt2` 孤儿计数门控并新增 `reset_bus()`（自动 `close=1` + 重初始化，不断 24V）、在 `ToolManagerNode` 加入离线心跳退避与自动复位、在 `ros_bridge.py` 急停中限制仅吸盘在线挂载时延迟发 `suction.stop` 且螺丝刀达扭力时不发 `stop`。重启新版节点后只读校验：`QuickLink V1.11 online | temp=31C | lock_detail=1 | err=0 | lock=1 pwr=0`，`rm_driver` 零 `-2`、`tool_manager` 零丢包刷屏，ESP32 `PULSE config ACK OK (on=300ms, gap=500ms)`。
+
 ## 5. 重力补偿标定记录
 
 ### 5.1 `suction_evs01`（钧舵 EVS01 电动吸盘组件）— **已标定通过**

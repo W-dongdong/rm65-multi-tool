@@ -29,7 +29,19 @@ import numpy as np
 import yaml
 
 G_STANDARD = 9.80665
-_PKG_CONFIG = Path(__file__).resolve().parent.parent / "config"
+def _default_config_dir() -> Path:
+    try:
+        from ament_index_python.packages import get_package_share_directory
+
+        cfg_dir = Path(get_package_share_directory("rm_data_recorder")) / "config"
+        if cfg_dir.is_dir():
+            return cfg_dir
+    except Exception:
+        pass
+    return Path(__file__).resolve().parent.parent / "config"
+
+
+_PKG_CONFIG = _default_config_dir()
 
 
 def _mass(profile: Dict) -> float:

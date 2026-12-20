@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <thread>
 
 namespace rm_tool_manager
 {
@@ -17,87 +18,121 @@ RmDriverModbusTransport::RmDriverModbusTransport(
   sub_opts.callback_group = std::move(sub_cb_group);
 
   pub_set_tool_voltage_ = node_->create_publisher<std_msgs::msg::UInt16>(
-    "rm_driver/set_tool_voltage_cmd", qos);
+    "/rm_driver/set_tool_voltage_cmd", qos);
   pub_set_tool_rs485_ = node_->create_publisher<rm_ros_interfaces::msg::RS485params>(
-    "rm_driver/set_tool_rs485_mode_cmd", qos);
+    "/rm_driver/set_tool_rs485_mode_cmd", qos);
   pub_set_ctrl_rs485_ = node_->create_publisher<rm_ros_interfaces::msg::RS485params>(
-    "rm_driver/set_controller_rs485_mode_cmd", qos);
+    "/rm_driver/set_controller_rs485_mode_cmd", qos);
+  pub_close_ctrl_rs485_ = node_->create_publisher<std_msgs::msg::UInt16>(
+    "/rm_driver/close_controller_rtu_modbus_cmd", qos);
 
   pub_read_coils_ = node_->create_publisher<rm_ros_interfaces::msg::Modbusrtureadparams>(
-    "rm_driver/read_modbus_rtu_coils_cmd", qos);
+    "/rm_driver/read_modbus_rtu_coils_cmd", qos);
   pub_read_input_status_ = node_->create_publisher<rm_ros_interfaces::msg::Modbusrtureadparams>(
-    "rm_driver/read_modbus_rtu_input_status_cmd", qos);
+    "/rm_driver/read_modbus_rtu_input_status_cmd", qos);
   pub_read_holding_ = node_->create_publisher<rm_ros_interfaces::msg::Modbusrtureadparams>(
-    "rm_driver/read_modbus_rtu_holding_registers_cmd", qos);
+    "/rm_driver/read_modbus_rtu_holding_registers_cmd", qos);
   pub_read_input_regs_ = node_->create_publisher<rm_ros_interfaces::msg::Modbusrtureadparams>(
-    "rm_driver/read_modbus_rtu_input_registers_cmd", qos);
+    "/rm_driver/read_modbus_rtu_input_registers_cmd", qos);
   pub_write_coils_ = node_->create_publisher<rm_ros_interfaces::msg::Modbusrtuwriteparams>(
-    "rm_driver/write_modbus_rtu_coils_cmd", qos);
+    "/rm_driver/write_modbus_rtu_coils_cmd", qos);
   pub_write_regs_ = node_->create_publisher<rm_ros_interfaces::msg::Modbusrtuwriteparams>(
-    "rm_driver/write_modbus_rtu_registers_cmd", qos);
+    "/rm_driver/write_modbus_rtu_registers_cmd", qos);
 
   sub_set_tool_voltage_ = node_->create_subscription<std_msgs::msg::Bool>(
-    "rm_driver/set_tool_voltage_result", qos,
+    "/rm_driver/set_tool_voltage_result", qos,
     [this](const std_msgs::msg::Bool::SharedPtr msg) {
       on_bool_result(TxKind::SET_VOLTAGE, msg);
     },
     sub_opts);
 
   sub_set_tool_rs485_ = node_->create_subscription<std_msgs::msg::Bool>(
-    "rm_driver/set_tool_rs485_mode_result", qos,
+    "/rm_driver/set_tool_rs485_mode_result", qos,
     [this](const std_msgs::msg::Bool::SharedPtr msg) {
       on_bool_result(TxKind::SET_RS485_MODE, msg);
     },
     sub_opts);
 
   sub_set_ctrl_rs485_ = node_->create_subscription<std_msgs::msg::Bool>(
-    "rm_driver/set_controller_rs485_mode_result", qos,
+    "/rm_driver/set_controller_rs485_mode_result", qos,
     [this](const std_msgs::msg::Bool::SharedPtr msg) {
       on_bool_result(TxKind::SET_RS485_MODE, msg);
     },
     sub_opts);
 
+  sub_close_ctrl_rs485_ = node_->create_subscription<std_msgs::msg::Bool>(
+    "/rm_driver/close_controller_rtu_modbus_result", qos,
+    [this](const std_msgs::msg::Bool::SharedPtr msg) {
+      on_bool_result(TxKind::CLOSE_RS485_MODE, msg);
+    },
+    sub_opts);
+
   sub_read_coils_ = node_->create_subscription<rm_ros_interfaces::msg::Modbusreaddata>(
-    "rm_driver/read_modbus_rtu_coils_result", qos,
+    "/rm_driver/read_modbus_rtu_coils_result", qos,
     [this](const rm_ros_interfaces::msg::Modbusreaddata::SharedPtr msg) {
       on_read_result(TxKind::READ_COILS, msg);
     },
     sub_opts);
 
   sub_read_input_status_ = node_->create_subscription<rm_ros_interfaces::msg::Modbusreaddata>(
-    "rm_driver/read_modbus_rtu_input_status_result", qos,
+    "/rm_driver/read_modbus_rtu_input_status_result", qos,
     [this](const rm_ros_interfaces::msg::Modbusreaddata::SharedPtr msg) {
       on_read_result(TxKind::READ_INPUT_STATUS, msg);
     },
     sub_opts);
 
   sub_read_holding_ = node_->create_subscription<rm_ros_interfaces::msg::Modbusreaddata>(
-    "rm_driver/read_modbus_rtu_holding_registers_result", qos,
+    "/rm_driver/read_modbus_rtu_holding_registers_result", qos,
     [this](const rm_ros_interfaces::msg::Modbusreaddata::SharedPtr msg) {
       on_read_result(TxKind::READ_HOLDING_REGS, msg);
     },
     sub_opts);
 
   sub_read_input_regs_ = node_->create_subscription<rm_ros_interfaces::msg::Modbusreaddata>(
-    "rm_driver/read_modbus_rtu_input_registers_result", qos,
+    "/rm_driver/read_modbus_rtu_input_registers_result", qos,
     [this](const rm_ros_interfaces::msg::Modbusreaddata::SharedPtr msg) {
       on_read_result(TxKind::READ_INPUT_REGS, msg);
     },
     sub_opts);
 
   sub_write_coils_ = node_->create_subscription<std_msgs::msg::Bool>(
-    "rm_driver/write_modbus_rtu_coils_result", qos,
+    "/rm_driver/write_modbus_rtu_coils_result", qos,
     [this](const std_msgs::msg::Bool::SharedPtr msg) {
       on_bool_result(TxKind::WRITE_COILS, msg);
     },
     sub_opts);
 
   sub_write_regs_ = node_->create_subscription<std_msgs::msg::Bool>(
-    "rm_driver/write_modbus_rtu_registers_result", qos,
+    "/rm_driver/write_modbus_rtu_registers_result", qos,
     [this](const std_msgs::msg::Bool::SharedPtr msg) {
       on_bool_result(TxKind::WRITE_REGS, msg);
     },
     sub_opts);
+}
+
+int RmDriverModbusTransport::in_flight_orphans() const
+{
+  std::lock_guard<std::mutex> lock(tx_mutex_);
+  return bus_orphans_;
+}
+
+bool RmDriverModbusTransport::is_sub_opt2_kind(TxKind kind)
+{
+  switch (kind) {
+    case TxKind::SET_VOLTAGE:
+    case TxKind::READ_COILS:
+    case TxKind::READ_INPUT_STATUS:
+    case TxKind::READ_HOLDING_REGS:
+    case TxKind::READ_INPUT_REGS:
+    case TxKind::WRITE_COILS:
+    case TxKind::WRITE_REGS:
+      return true;
+    case TxKind::NONE:
+    case TxKind::SET_RS485_MODE:
+    case TxKind::CLOSE_RS485_MODE:
+      return false;
+  }
+  return false;
 }
 
 void RmDriverModbusTransport::on_bool_result(
@@ -106,12 +141,19 @@ void RmDriverModbusTransport::on_bool_result(
   std::lock_guard<std::mutex> lock(tx_mutex_);
   if (!tx_active_ || tx_kind_ != kind || tx_completed_) {
     stale_replies_discarded_.fetch_add(1);
+    if (is_sub_opt2_kind(kind) && bus_orphans_ > 0) {
+      --bus_orphans_;
+      if (bus_orphans_ == 0) {
+        bus_quarantine_until_ = {};
+        tx_cv_.notify_all();
+      }
+    }
     RCLCPP_WARN(node_->get_logger(), "Discarded stale/unmatched rm_driver bool result");
     return;
   }
   tx_result_ok_ = msg->data;
   tx_completed_ = true;
-  tx_cv_.notify_one();
+  tx_cv_.notify_all();
 }
 
 void RmDriverModbusTransport::on_read_result(
@@ -120,19 +162,105 @@ void RmDriverModbusTransport::on_read_result(
   std::lock_guard<std::mutex> lock(tx_mutex_);
   if (!tx_active_ || tx_kind_ != kind || tx_completed_) {
     stale_replies_discarded_.fetch_add(1);
+    if (is_sub_opt2_kind(kind) && bus_orphans_ > 0) {
+      --bus_orphans_;
+      if (bus_orphans_ == 0) {
+        bus_quarantine_until_ = {};
+        tx_cv_.notify_all();
+      }
+    }
     RCLCPP_WARN(node_->get_logger(), "Discarded stale/unmatched rm_driver Modbus read result");
     return;
   }
   tx_result_ok_ = msg->state;
   tx_read_data_ = msg->read_data;
   tx_completed_ = true;
-  tx_cv_.notify_one();
+  tx_cv_.notify_all();
+}
+
+bool RmDriverModbusTransport::wait_bus_ready_locked(
+  std::unique_lock<std::mutex> & lock, TxKind kind, int timeout_ms)
+{
+  if (!is_sub_opt2_kind(kind) || bus_orphans_ <= 0) {
+    return true;
+  }
+  const auto now = std::chrono::steady_clock::now();
+  if (now >= bus_quarantine_until_) {
+    bus_orphans_ = 0;
+    bus_quarantine_until_ = {};
+    return true;
+  }
+  const int ctrl_timeout_ms = std::max(100, opts_.rs485_timeout_100ms * 100);
+  const int wait_ms = (timeout_ms >= 1000)
+    ? std::max(timeout_ms, ctrl_timeout_ms + 1600)
+    : std::max(50, timeout_ms);
+  const auto target = std::min(
+    bus_quarantine_until_,
+    now + std::chrono::milliseconds(wait_ms));
+  tx_cv_.wait_until(lock, target, [this]() { return bus_orphans_ <= 0; });
+  if (bus_orphans_ <= 0) {
+    return true;
+  }
+  if (std::chrono::steady_clock::now() >= bus_quarantine_until_) {
+    bus_orphans_ = 0;
+    bus_quarantine_until_ = {};
+    return true;
+  }
+  return false;
+}
+
+void RmDriverModbusTransport::record_timeout_locked(TxKind kind, int host_timeout_ms)
+{
+  if (!is_sub_opt2_kind(kind)) {
+    return;
+  }
+  ++bus_orphans_;
+  const int ctrl_timeout_ms = std::max(100, opts_.rs485_timeout_100ms * 100);
+  const int margin_ms = (ctrl_timeout_ms >= 1000) ? 1500 : 250;
+  const int ctrl_budget_ms = ctrl_timeout_ms + margin_ms;
+  const int rem_ms = std::max(100, ctrl_budget_ms - std::max(0, host_timeout_ms));
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(rem_ms);
+  if (bus_quarantine_until_ < deadline) {
+    bus_quarantine_until_ = deadline;
+  }
+}
+
+bool RmDriverModbusTransport::wait_until_idle(int max_wait_ms)
+{
+  std::unique_lock<std::mutex> lock(tx_mutex_);
+  if (bus_orphans_ <= 0) {
+    return true;
+  }
+  const auto now = std::chrono::steady_clock::now();
+  if (now >= bus_quarantine_until_) {
+    bus_orphans_ = 0;
+    bus_quarantine_until_ = {};
+    return true;
+  }
+  const auto target = std::min(
+    bus_quarantine_until_,
+    now + std::chrono::milliseconds(std::max(1, max_wait_ms)));
+  tx_cv_.wait_until(lock, target, [this]() { return bus_orphans_ <= 0; });
+  if (bus_orphans_ <= 0) {
+    return true;
+  }
+  if (std::chrono::steady_clock::now() >= bus_quarantine_until_) {
+    bus_orphans_ = 0;
+    bus_quarantine_until_ = {};
+    return true;
+  }
+  return false;
 }
 
 BusResult RmDriverModbusTransport::run_bool_tx(
   TxKind kind, const std::function<void()> & publish_fn, int timeout_ms)
 {
   std::unique_lock<std::mutex> lock(tx_mutex_);
+  if (!wait_bus_ready_locked(lock, kind, timeout_ms)) {
+    return BusResult::failure_no_retry(
+      BusError::TIMEOUT, "rm_driver bus busy draining timed-out request");
+  }
+
   tx_active_ = true;
   tx_kind_ = kind;
   tx_completed_ = false;
@@ -149,6 +277,7 @@ BusResult RmDriverModbusTransport::run_bool_tx(
   tx_kind_ = TxKind::NONE;
 
   if (!finished) {
+    record_timeout_locked(kind, timeout_ms);
     return BusResult::failure(BusError::TIMEOUT, "rm_driver Modbus transaction timed out");
   }
   if (!result_ok) {
@@ -164,6 +293,11 @@ BusResult RmDriverModbusTransport::run_read_tx(
   std::vector<int32_t> & out_raw)
 {
   std::unique_lock<std::mutex> lock(tx_mutex_);
+  if (!wait_bus_ready_locked(lock, kind, timeout_ms)) {
+    return BusResult::failure_no_retry(
+      BusError::TIMEOUT, "rm_driver bus busy draining timed-out request");
+  }
+
   tx_active_ = true;
   tx_kind_ = kind;
   tx_completed_ = false;
@@ -183,6 +317,7 @@ BusResult RmDriverModbusTransport::run_read_tx(
   tx_kind_ = TxKind::NONE;
 
   if (!finished) {
+    record_timeout_locked(kind, timeout_ms);
     return BusResult::failure(BusError::TIMEOUT, "rm_driver Modbus read timed out");
   }
   if (!result_ok) {
@@ -210,7 +345,7 @@ BusResult RmDriverModbusTransport::initialize_bus()
     m_msg.mode = 1;  // Modbus-RTU master
     m_msg.baudrate = opts_.baudrate;
     // Units of 100 ms on RealMan Gen-3: 20 = 2.0 s for QuickLink L2 post-stroke 05H reply.
-    m_msg.timeout = 20;
+    m_msg.timeout = std::clamp(opts_.rs485_timeout_100ms, 1, 200);
     const auto res = run_bool_tx(
       TxKind::SET_RS485_MODE,
       [&]() {
@@ -229,10 +364,37 @@ BusResult RmDriverModbusTransport::initialize_bus()
   return BusResult::success();
 }
 
+BusResult RmDriverModbusTransport::reset_bus()
+{
+  (void)wait_until_idle(3600);
+  if (opts_.controller_type == 3 && opts_.init_rs485_mode && pub_close_ctrl_rs485_ &&
+      pub_close_ctrl_rs485_->get_subscription_count() > 0)
+  {
+    std_msgs::msg::UInt16 c_msg;
+    c_msg.data = static_cast<uint16_t>(opts_.port_type);
+    const auto close_res = run_bool_tx(
+      TxKind::CLOSE_RS485_MODE,
+      [&]() { pub_close_ctrl_rs485_->publish(c_msg); },
+      opts_.init_timeout_ms);
+    if (!close_res.ok) {
+      RCLCPP_WARN(
+        node_->get_logger(),
+        "Best-effort close_controller_rtu_modbus(%u) returned: %s",
+        static_cast<unsigned>(c_msg.data), close_res.detail.c_str());
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+  return initialize_bus();
+}
+
 BusResult RmDriverModbusTransport::read_coils(
   uint8_t slave_id, uint16_t addr, uint16_t count, std::vector<uint8_t> & out_bits,
   int timeout_ms)
 {
+  if (count == 0) {
+    out_bits.clear();
+    return BusResult::success();
+  }
   rm_ros_interfaces::msg::Modbusrtureadparams cmd;
   cmd.address = addr;
   cmd.device = slave_id;
@@ -247,21 +409,26 @@ BusResult RmDriverModbusTransport::read_coils(
   }
 
   out_bits.clear();
-  if (opts_.controller_type == 4 && raw.size() >= count) {
+  if (opts_.controller_type == 4) {
+    if (raw.size() < count) {
+      return BusResult::failure(
+        BusError::FRAME_ERROR, "rm_driver coil read returned insufficient data");
+    }
     out_bits.reserve(count);
     for (uint16_t i = 0; i < count; ++i) {
       out_bits.push_back(static_cast<uint8_t>(raw[i] ? 1 : 0));
     }
   } else {
-    // Gen-3 packs coils into bytes (or 1 byte for <=8 coils)
+    // Gen-3 packs coils into bytes (ceil(count / 8) bytes). Never pad missing bits with 0.
+    const size_t required_bytes = (static_cast<size_t>(count) + 7U) / 8U;
+    if (raw.size() < required_bytes) {
+      return BusResult::failure(
+        BusError::FRAME_ERROR, "rm_driver Gen-3 coil read returned insufficient bytes");
+    }
     out_bits.reserve(count);
     for (uint16_t i = 0; i < count; ++i) {
-      const size_t byte_idx = i / 8;
-      if (byte_idx < raw.size()) {
-        out_bits.push_back(static_cast<uint8_t>((raw[byte_idx] >> (i % 8)) & 0x01));
-      } else {
-        out_bits.push_back(0);
-      }
+      const size_t byte_idx = i / 8U;
+      out_bits.push_back(static_cast<uint8_t>((raw[byte_idx] >> (i % 8U)) & 0x01));
     }
   }
   return BusResult::success();
@@ -271,6 +438,10 @@ BusResult RmDriverModbusTransport::read_discrete_inputs(
   uint8_t slave_id, uint16_t addr, uint16_t count, std::vector<uint8_t> & out_bits,
   int timeout_ms)
 {
+  if (count == 0) {
+    out_bits.clear();
+    return BusResult::success();
+  }
   rm_ros_interfaces::msg::Modbusrtureadparams cmd;
   cmd.address = addr;
   cmd.device = slave_id;
@@ -285,20 +456,25 @@ BusResult RmDriverModbusTransport::read_discrete_inputs(
   }
 
   out_bits.clear();
-  if (opts_.controller_type == 4 && raw.size() >= count) {
+  if (opts_.controller_type == 4) {
+    if (raw.size() < count) {
+      return BusResult::failure(
+        BusError::FRAME_ERROR, "rm_driver discrete input read returned insufficient data");
+    }
     out_bits.reserve(count);
     for (uint16_t i = 0; i < count; ++i) {
       out_bits.push_back(static_cast<uint8_t>(raw[i] ? 1 : 0));
     }
   } else {
+    const size_t required_bytes = (static_cast<size_t>(count) + 7U) / 8U;
+    if (raw.size() < required_bytes) {
+      return BusResult::failure(
+        BusError::FRAME_ERROR, "rm_driver Gen-3 discrete input read returned insufficient bytes");
+    }
     out_bits.reserve(count);
     for (uint16_t i = 0; i < count; ++i) {
-      const size_t byte_idx = i / 8;
-      if (byte_idx < raw.size()) {
-        out_bits.push_back(static_cast<uint8_t>((raw[byte_idx] >> (i % 8)) & 0x01));
-      } else {
-        out_bits.push_back(0);
-      }
+      const size_t byte_idx = i / 8U;
+      out_bits.push_back(static_cast<uint8_t>((raw[byte_idx] >> (i % 8U)) & 0x01));
     }
   }
   return BusResult::success();
@@ -317,6 +493,9 @@ BusResult RmDriverModbusTransport::read_holding_registers(
   out_regs.reserve(count);
 
   for (uint16_t offset = 0; offset < count; ) {
+    if (offset > 0 && opts_.min_frame_gap_ms > 0) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(opts_.min_frame_gap_ms));
+    }
     const uint16_t chunk = std::min<uint16_t>(max_chunk, static_cast<uint16_t>(count - offset));
     rm_ros_interfaces::msg::Modbusrtureadparams cmd;
     cmd.address = static_cast<uint16_t>(addr + offset);
@@ -375,6 +554,9 @@ BusResult RmDriverModbusTransport::read_input_registers(
   out_regs.reserve(count);
 
   for (uint16_t offset = 0; offset < count; ) {
+    if (offset > 0 && opts_.min_frame_gap_ms > 0) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(opts_.min_frame_gap_ms));
+    }
     const uint16_t chunk = std::min<uint16_t>(max_chunk, static_cast<uint16_t>(count - offset));
     rm_ros_interfaces::msg::Modbusrtureadparams cmd;
     cmd.address = static_cast<uint16_t>(addr + offset);

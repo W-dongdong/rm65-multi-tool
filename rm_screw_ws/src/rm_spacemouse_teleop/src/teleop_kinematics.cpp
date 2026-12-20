@@ -35,6 +35,22 @@ Eigen::Quaterniond rot_to_quat(const Eigen::Matrix3d & R)
   return q;
 }
 
+KinematicsConfig sanitize_kinematics_config(KinematicsConfig cfg)
+{
+  if (!std::isfinite(cfg.sigma_stop) || cfg.sigma_stop <= 0.0) {
+    cfg.sigma_stop = 0.015;
+  }
+  if (!std::isfinite(cfg.sigma_warn) || cfg.sigma_warn <= cfg.sigma_stop) {
+    cfg.sigma_warn = std::max(0.05, cfg.sigma_stop + 1e-3);
+  }
+  for (int i = 0; i < 3; ++i) {
+    if (!std::isfinite(cfg.tcp_offset_xyz[static_cast<std::size_t>(i)])) {
+      cfg.tcp_offset_xyz[static_cast<std::size_t>(i)] = 0.0;
+    }
+  }
+  return cfg;
+}
+
 }  // namespace
 
 SpaceMouseShaper::SpaceMouseShaper(const ShaperConfig & cfg)
@@ -55,23 +71,25 @@ void SpaceMouseShaper::reset()
 Eigen::Matrix<double, 6, 1> SpaceMouseShaper::shape(const Eigen::Matrix<double, 6, 1> & raw_twist)
 {
   Eigen::Matrix<double, 6, 1> target = Eigen::Matrix<double, 6, 1>::Zero();
-  const double dz = std::clamp(cfg_.deadzone, 0.0, 0.95);
-  const double exp_pow = std::max(0.1, cfg_.curve_exponent);
-  const double scale = std::clamp(cfg_.speed_scale, 0.05, 2.0);
-  const double a_up = std::clamp(cfg_.alpha_up, 0.01, 1.0);
-  const double a_down = std::clamp(cfg_.alpha_down, 0.01, 1.0);
+  const double dz = std::clamp(cfg_.deadzone, 0.0, 0.9);
+  const double exp_pow = std::clamp(cfg_.curve_exponent, 1.0, 4.0);
+  const double scale = std::clamp(cfg_.speed_scale, 0.0, 2.0);
+  const double a_up = std::clamp(cfg_.alpha_up, 1e-4, 1.0);
+  const double a_down = std::clamp(cfg_.alpha_down, 1e-4, 1.0);
 
   for (int i = 0; i < 6; ++i) {
     const int src_idx = std::clamp(cfg_.axis_map[static_cast<std::size_t>(i)], 0, 5);
+    const double raw_val = std::isfinite(raw_twist(src_idx)) ? raw_twist(src_idx) : 0.0;
     const double u = std::clamp(
-      raw_twist(src_idx) * cfg_.axis_signs[static_cast<std::size_t>(i)], -1.0, 1.0);
+      raw_val * cfg_.axis_signs[static_cast<std::size_t>(i)], -1.0, 1.0);
     const double abs_u = std::abs(u);
     double shaped = 0.0;
-    if (abs_u > dz) {
+    if (abs_u > dz && dz < 1.0) {
       const double norm = (abs_u - dz) / (1.0 - dz);
       shaped = std::copysign(std::pow(norm, exp_pow), u);
     }
-    const double max_v = (i < 3) ? cfg_.max_linear_vel_m_s : cfg_.max_angular_vel_rad_s;
+    const double max_v = (i < 3) ? std::max(0.0, cfg_.max_linear_vel_m_s)
+                                 : std::max(0.0, cfg_.max_angular_vel_rad_s);
     target(i) = shaped * max_v * scale;
 
     const double alpha = (std::abs(target(i)) >= std::abs(filtered_(i))) ? a_up : a_down;
@@ -86,13 +104,25 @@ Eigen::Matrix<double, 6, 1> SpaceMouseShaper::shape(const Eigen::Matrix<double, 
 }
 
 TeleopKinematics::TeleopKinematics(const KinematicsConfig & cfg)
-: cfg_(cfg)
+: cfg_(sanitize_kinematics_config(cfg))
 {
 }
 
 void TeleopKinematics::set_config(const KinematicsConfig & cfg)
 {
-  cfg_ = cfg;
+  const KinematicsConfig clean = sanitize_kinematics_config(cfg);
+  const bool tcp_changed =
+    std::abs(clean.tcp_offset_xyz[0] - cfg_.tcp_offset_xyz[0]) > 1e-9 ||
+    std::abs(clean.tcp_offset_xyz[1] - cfg_.tcp_offset_xyz[1]) > 1e-9 ||
+    std::abs(clean.tcp_offset_xyz[2] - cfg_.tcp_offset_xyz[2]) > 1e-9;
+  const bool frame_changed = (clean.control_frame != cfg_.control_frame);
+
+  cfg_ = clean;
+  if (initialized_ && tcp_changed) {
+    rebuild_chain_with_tcp();
+  } else if (frame_changed) {
+    reset_locks();
+  }
 }
 
 void TeleopKinematics::reset_locks()
@@ -131,6 +161,27 @@ bool TeleopKinematics::load_urdf_string(const std::string & urdf_xml, std::strin
   return init_from_tree(tree, model, error_out);
 }
 
+void TeleopKinematics::rebuild_chain_with_tcp()
+{
+  chain_ = base_chain_;
+  const double tcp_norm =
+    std::abs(cfg_.tcp_offset_xyz[0]) +
+    std::abs(cfg_.tcp_offset_xyz[1]) +
+    std::abs(cfg_.tcp_offset_xyz[2]);
+  if (tcp_norm > 1e-9) {
+    chain_.addSegment(
+      KDL::Segment(
+        "tcp_offset",
+        KDL::Joint(KDL::Joint::None),
+        KDL::Frame(
+          KDL::Vector(
+            cfg_.tcp_offset_xyz[0], cfg_.tcp_offset_xyz[1], cfg_.tcp_offset_xyz[2]))));
+  }
+  fk_solver_ = std::make_unique<KDL::ChainFkSolverPos_recursive>(chain_);
+  jac_solver_ = std::make_unique<KDL::ChainJntToJacSolver>(chain_);
+  reset_locks();
+}
+
 bool TeleopKinematics::init_from_tree(
   const KDL::Tree & tree,
   const urdf::Model & model,
@@ -140,18 +191,6 @@ bool TeleopKinematics::init_from_tree(
   if (!tree.getChain(cfg_.base_link, cfg_.tip_link, chain)) {
     error_out = "KDL getChain failed from '" + cfg_.base_link + "' to '" + cfg_.tip_link + "'";
     return false;
-  }
-
-  const double tcp_norm =
-    std::abs(cfg_.tcp_offset_xyz[0]) + std::abs(cfg_.tcp_offset_xyz[1]) + std::abs(cfg_.tcp_offset_xyz[2]);
-  if (tcp_norm > 1e-9) {
-    chain.addSegment(
-      KDL::Segment(
-        "tcp_offset",
-        KDL::Joint(KDL::Joint::None),
-        KDL::Frame(
-          KDL::Vector(
-            cfg_.tcp_offset_xyz[0], cfg_.tcp_offset_xyz[1], cfg_.tcp_offset_xyz[2]))));
   }
 
   if (chain.getNrOfJoints() != 6) {
@@ -174,11 +213,9 @@ bool TeleopKinematics::init_from_tree(
     j_idx += 1;
   }
 
-  chain_ = chain;
-  fk_solver_ = std::make_unique<KDL::ChainFkSolverPos_recursive>(chain_);
-  jac_solver_ = std::make_unique<KDL::ChainJntToJacSolver>(chain_);
+  base_chain_ = chain;
+  rebuild_chain_with_tcp();
   initialized_ = true;
-  reset_locks();
   return true;
 }
 
@@ -262,7 +299,8 @@ StepDiagnostics TeleopKinematics::compute_movej_step(
     for (int i = 0; i < 3; ++i) {
       if (std::abs(v_user(i)) < 1e-9) {
         if (!pos_locked_[static_cast<std::size_t>(i)]) {
-          p_lock_(i) = (i == 2) ? std::max(p_cur(i), cfg_.min_z_m) : p_cur(i);
+          // Lock strictly at current position: never jump upward autonomously if below min_z_m.
+          p_lock_(i) = p_cur(i);
           pos_locked_[static_cast<std::size_t>(i)] = true;
         }
         const double err = p_lock_(i) - p_cur(i);
@@ -274,9 +312,9 @@ StepDiagnostics TeleopKinematics::compute_movej_step(
     }
   } else {
     if (v_user.norm() < 1e-9) {
-      if (!pos_locked_[0]) {
+      if (!(pos_locked_[0] && pos_locked_[1] && pos_locked_[2])) {
+        // Lock strictly at current position: never jump upward autonomously if below min_z_m.
         p_lock_ = p_cur;
-        p_lock_.z() = std::max(p_lock_.z(), cfg_.min_z_m);
         pos_locked_ = {true, true, true};
       }
       v_cmd = clamp_vec_norm(cfg_.kp_pos_lock * (p_lock_ - p_cur), cfg_.max_lock_vel_m_s);
@@ -300,7 +338,7 @@ StepDiagnostics TeleopKinematics::compute_movej_step(
     w_cmd = w_user;
   }
 
-  // Z-axis table anti-collision soft limit
+  // Z-axis table anti-collision soft limit: only block downward motion, never jump upward.
   if (v_cmd.z() < 0.0) {
     if (p_cur.z() <= cfg_.min_z_m) {
       v_cmd.z() = 0.0;
@@ -326,27 +364,64 @@ StepDiagnostics TeleopKinematics::compute_movej_step(
   diag.v_cmd.head<3>() = v_cmd;
   diag.v_cmd.tail<3>() = w_cmd;
 
+  const double sigma_stop = (std::isfinite(cfg_.sigma_stop) && cfg_.sigma_stop > 0.0)
+                              ? cfg_.sigma_stop
+                              : 0.015;
+  const double sigma_warn = (std::isfinite(cfg_.sigma_warn) && cfg_.sigma_warn > sigma_stop)
+                              ? cfg_.sigma_warn
+                              : std::max(0.05, sigma_stop + 1e-3);
+
   Eigen::JacobiSVD<Eigen::Matrix<double, 6, 6>> svd(J, Eigen::ComputeFullU | Eigen::ComputeFullV);
   const auto & svals = svd.singularValues();
   diag.sigma_min = svals(5);
 
-  if (diag.sigma_min <= cfg_.sigma_stop) {
-    diag.scale_sing = 0.0;
+  if (diag.sigma_min <= sigma_stop) {
     diag.singularity_hit = true;
-    return diag;
+    // Allow operator to back out via damped least-squares ONLY if it increases sigma_min.
+    const double lam = std::max(0.02, sigma_warn);
+    Eigen::Matrix<double, 6, 1> dls_s;
+    for (int i = 0; i < 6; ++i) {
+      const double s = svals(i);
+      dls_s(i) = s / (s * s + lam * lam);
+    }
+    Eigen::Matrix<double, 6, 1> q_dot_cand =
+      svd.matrixV() * (dls_s.asDiagonal() * (svd.matrixU().transpose() * diag.v_cmd));
+    const double probe_dt = (dt > 0.0) ? std::min(dt, 0.02) : 0.02;
+    Eigen::Matrix<double, 6, 1> dq_probe = q_dot_cand * probe_dt;
+    const double probe_inf = dq_probe.cwiseAbs().maxCoeff();
+    if (probe_inf > 0.02) {
+      dq_probe *= (0.02 / probe_inf);
+    }
+    Eigen::Matrix<double, 6, 6> J_probe;
+    bool escape_allowed = false;
+    if (probe_inf > 1e-7 && compute_jacobian(q_cur + dq_probe, J_probe)) {
+      Eigen::JacobiSVD<Eigen::Matrix<double, 6, 6>> svd_probe(J_probe);
+      if (svd_probe.singularValues()(5) > diag.sigma_min + 1e-6) {
+        escape_allowed = true;
+      }
+    }
+    if (!escape_allowed) {
+      diag.scale_sing = 0.0;
+      return diag;
+    }
+    diag.scale_sing = 0.25;
+    diag.q_dot = q_dot_cand * diag.scale_sing;
+  } else {
+    double lam = 0.0;
+    if (diag.sigma_min < sigma_warn) {
+      diag.scale_sing =
+        std::clamp((diag.sigma_min - sigma_stop) / (sigma_warn - sigma_stop), 0.0, 1.0);
+      lam = 0.005 * (1.0 - diag.scale_sing);
+    }
+    Eigen::Matrix<double, 6, 1> inv_s;
+    for (int i = 0; i < 6; ++i) {
+      const double s = svals(i);
+      inv_s(i) = (lam > 0.0) ? (s / (s * s + lam * lam)) : (1.0 / s);
+    }
+    const Eigen::Matrix<double, 6, 1> v_scaled = diag.v_cmd * diag.scale_sing;
+    diag.q_dot =
+      svd.matrixV() * (inv_s.asDiagonal() * (svd.matrixU().transpose() * v_scaled));
   }
-  if (diag.sigma_min < cfg_.sigma_warn) {
-    diag.scale_sing =
-      std::clamp((diag.sigma_min - cfg_.sigma_stop) / (cfg_.sigma_warn - cfg_.sigma_stop), 0.0, 1.0);
-  }
-
-  Eigen::Matrix<double, 6, 1> inv_s;
-  for (int i = 0; i < 6; ++i) {
-    inv_s(i) = 1.0 / svals(i);
-  }
-  const Eigen::Matrix<double, 6, 1> v_scaled = diag.v_cmd * diag.scale_sing;
-  diag.q_dot =
-    svd.matrixV() * (inv_s.asDiagonal() * (svd.matrixU().transpose() * v_scaled));
 
   // Uniform joint velocity limit scaling
   double scale_vel = 1.0;
@@ -438,6 +513,8 @@ StepDiagnostics TeleopKinematics::compute_movep_step(
     w_cmd = R_base * w_cmd;
   }
 
+  // Never jump upward autonomously if already below min_z_m; only block downward motion.
+  const double z_floor = std::min(p_base.z(), cfg_.min_z_m);
   if (v_cmd.z() < 0.0) {
     if (p_base.z() <= cfg_.min_z_m) {
       v_cmd.z() = 0.0;
@@ -451,13 +528,13 @@ StepDiagnostics TeleopKinematics::compute_movep_step(
   Eigen::Vector3d dp = v_cmd * std::max(0.0, dt);
   dp = clamp_vec_norm(dp, cfg_.max_cartesian_step_m);
   Eigen::Vector3d p_next = p_base + dp;
-  p_next.z() = std::max(p_next.z(), cfg_.min_z_m);
+  p_next.z() = std::max(p_next.z(), z_floor);
 
   // Anti-windup against actual robot pose
   const Eigen::Vector3d lead = p_next - p_actual;
   if (lead.norm() > 0.03) {
     p_next = p_actual + lead * (0.03 / lead.norm());
-    p_next.z() = std::max(p_next.z(), cfg_.min_z_m);
+    p_next.z() = std::max(p_next.z(), std::min(p_actual.z(), z_floor));
   }
 
   Eigen::Vector3d dw = w_cmd * std::max(0.0, dt);

@@ -1,6 +1,6 @@
 folder_recorder_node:
   ros__parameters:
-    output_root_dir: "~/Desktop/robot_arm/data_recording"
+    output_root_dir: ""
     min_free_disk_gb: 10.0
     enable_depth: false
     auto_start: false
@@ -12,7 +12,7 @@ folder_recorder_node:
     flush_interval_ms: 500
     tool_profile: "uncalibrated"
     camera_names: ["cam_wrist", "cam_overhead"]
-    camera_enabled: [true, true]
+    camera_enabled: [false, false]
     camera_serials: ["", ""]
     robot_state_stale_sec: 0.5
     camera_stale_sec: 1.0
@@ -20,7 +20,7 @@ folder_recorder_node:
 
 bag_recorder_node:
   ros__parameters:
-    output_root_dir: "~/Desktop/robot_arm/data_recording"
+    output_root_dir: ""
     min_free_disk_gb: 10.0
     enable_depth: false
     auto_start: false
@@ -30,11 +30,12 @@ bag_recorder_node:
     max_bag_size_mb: 1024
     tool_profile: "uncalibrated"
     camera_names: ["cam_wrist", "cam_overhead"]
-    camera_enabled: [true, true]
+    camera_enabled: [false, false]
     camera_serials: ["", ""]
     reserved_topics:
       - "/tool_manager/state"
       - "/spacenav/twist"
+      - "/spacenav/joy"
     robot_state_stale_sec: 0.5
     camera_stale_sec: 1.0
     max_clock_skew_sec: 0.5

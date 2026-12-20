@@ -4,6 +4,7 @@
 #include <cmath>
 #include <memory>
 #include <thread>
+#include <vector>
 
 #include "rm_tool_manager/mock_modbus_transport.hpp"
 #include "rm_tool_manager/modbus_rtu_bus.hpp"
@@ -11,6 +12,99 @@
 #include "rm_tool_manager/tool_drivers.hpp"
 
 using namespace rm_tool_manager;
+
+namespace
+{
+
+class RawGripperStubTransport : public IModbusTransport
+{
+public:
+  std::string backend_name() const override { return "stub_gripper"; }
+  BusResult initialize_bus() override { return BusResult::success(); }
+  BusResult read_coils(uint8_t, uint16_t, uint16_t, std::vector<uint8_t> &, int) override
+  {
+    return BusResult::failure(BusError::TIMEOUT, "unused");
+  }
+  BusResult read_discrete_inputs(uint8_t, uint16_t, uint16_t, std::vector<uint8_t> &, int) override
+  {
+    return BusResult::failure(BusError::TIMEOUT, "unused");
+  }
+  BusResult read_holding_registers(
+    uint8_t, uint16_t addr, uint16_t count, std::vector<uint16_t> & out_regs, int) override
+  {
+    out_regs.clear();
+    for (uint16_t i = 0; i < count; ++i) {
+      const uint16_t a = static_cast<uint16_t>(addr + i);
+      if (a == 0x0100) {
+        out_regs.push_back(1);
+      } else if (a == 0x0401) {
+        out_regs.push_back(status_word);
+      } else if (a == 0x0403) {
+        out_regs.push_back(0);
+      } else if (a == 0x0418) {
+        const uint32_t u = static_cast<uint32_t>(pos_units);
+        out_regs.push_back(static_cast<uint16_t>((u >> 16) & 0xFFFF));
+      } else if (a == 0x0419) {
+        const uint32_t u = static_cast<uint32_t>(pos_units);
+        out_regs.push_back(static_cast<uint16_t>(u & 0xFFFF));
+      } else if (a == 0x041B) {
+        out_regs.push_back(current_raw);
+      } else {
+        out_regs.push_back(0);
+      }
+    }
+    return BusResult::success();
+  }
+  BusResult read_input_registers(uint8_t, uint16_t, uint16_t, std::vector<uint16_t> &, int) override
+  {
+    return BusResult::failure(BusError::TIMEOUT, "unused");
+  }
+  BusResult write_single_coil(uint8_t, uint16_t, bool, int) override
+  {
+    return BusResult::success();
+  }
+  BusResult write_single_register(uint8_t, uint16_t, uint16_t, int) override
+  {
+    return BusResult::success();
+  }
+  BusResult write_multiple_registers(uint8_t, uint16_t, const std::vector<uint16_t> &, int) override
+  {
+    return BusResult::success();
+  }
+
+  uint16_t status_word{0x0015};
+  int32_t pos_units{0};
+  uint16_t current_raw{10};
+};
+
+class SuctionParamCaptureTransport : public MockModbusTransport
+{
+public:
+  explicit SuctionParamCaptureTransport(const ToolSystemConfig & cfg)
+  : MockModbusTransport(cfg), suction_cfg_(cfg.suction)
+  {
+  }
+
+  BusResult write_multiple_registers(
+    uint8_t slave_id, uint16_t addr, const std::vector<uint16_t> & values, int timeout_ms) override
+  {
+    if (slave_id == suction_cfg_.slave_id && addr == suction_cfg_.reg_adv_param &&
+        values.size() >= 2)
+    {
+      last_adv_reg1 = values[0];
+      last_adv_reg2 = values[1];
+    }
+    return MockModbusTransport::write_multiple_registers(slave_id, addr, values, timeout_ms);
+  }
+
+  uint16_t last_adv_reg1{0};
+  uint16_t last_adv_reg2{0};
+
+private:
+  SuctionConfig suction_cfg_;
+};
+
+}  // namespace
 
 TEST(ToolDriversSafetyTest, QuickLinkV10AndV11DetectionAndPartialLock)
 {
@@ -145,9 +239,148 @@ TEST(ToolDriversSafetyTest, JodellSuctionProtocolAndCommTimeout)
   EXPECT_FALSE(suction.suck(55, 25, 1, true).ok);
 }
 
+TEST(ToolDriversSafetyTest, Evs01VolWarningNonFatalAndZeroMinVacuum)
+{
+  auto cfg = ToolSystemConfig::defaults();
+  auto cap = std::make_shared<SuctionParamCaptureTransport>(cfg);
+  cap->set_physical_mounted_tool(PhysicalTool::SUCTION_EVS01);
+  auto bus = std::make_shared<ModbusRtuBus>(cap, 1, 100, 1);
+
+  QuickLinkL2Driver ql(bus, cfg.quicklink);
+  JodellEvs01Driver suction(bus, cfg.suction);
+
+  ASSERT_TRUE(ql.lock().ok);
+  ASSERT_TRUE(suction.initialize_after_power_on().ok);
+
+  // bit6 (0x0040) = volWarning is non-fatal and must NOT trigger FAULT or block suck(wait_done=true).
+  cap->set_suction_fault_bits(0x0040);
+  ASSERT_TRUE(suction.poll_status().ok);
+  EXPECT_EQ(suction.state().fault_code, 0x0040);
+  EXPECT_FALSE(suction.state().has_fatal_fault());
+  EXPECT_NE(suction.state().state_name, "FAULT");
+
+  cap->set_suction_workpiece_present(true);
+  // min_vacuum_pct == 0 must be encoded as minVal = 100 (0x64), NOT default 30% (70 = 0x46).
+  ASSERT_TRUE(suction.suck(60, 0, 10, true).ok);
+  EXPECT_EQ(static_cast<uint8_t>((cap->last_adv_reg2 >> 8) & 0xFF), 100u);
+  EXPECT_TRUE(suction.state().attached);
+
+  // release() while DISABLED must not overwrite state_name with RELEASING.
+  cap->set_suction_fault_bits(0x0004);  // fatal fault
+  ASSERT_TRUE(suction.release().ok);
+  EXPECT_EQ(suction.state().state_name, "FAULT");
+}
+
+namespace
+{
+
+class ColdBootEvs01Transport : public MockModbusTransport
+{
+public:
+  explicit ColdBootEvs01Transport(const ToolSystemConfig & cfg)
+  : MockModbusTransport(cfg), suction_cfg_(cfg.suction)
+  {
+  }
+
+  BusResult write_multiple_registers(
+    uint8_t slave_id, uint16_t addr, const std::vector<uint16_t> & values, int timeout_ms) override
+  {
+    if (slave_id == suction_cfg_.slave_id && addr == suction_cfg_.reg_ctrl && !values.empty()) {
+      ctrl_writes.push_back(values);
+      if (require_fc16_two_regs && values.size() < 2) {
+        // Ignore single-register (FC06 on Gen-3 rm_driver) writes to force FC16 fallback.
+        return BusResult::success();
+      }
+      if (values[0] == 0x0000) {
+        saw_reset_zero = true;
+      } else if (values[0] == 0x0001 && require_fc16_two_regs && values.size() >= 2) {
+        fc16_enabled = true;
+      }
+    }
+    return MockModbusTransport::write_multiple_registers(slave_id, addr, values, timeout_ms);
+  }
+
+  BusResult read_input_registers(
+    uint8_t slave_id, uint16_t addr, uint16_t count, std::vector<uint16_t> & out_regs,
+    int timeout_ms) override
+  {
+    const auto res = MockModbusTransport::read_input_registers(slave_id, addr, count, out_regs, timeout_ms);
+    if (!res.ok || slave_id != suction_cfg_.slave_id || addr > suction_cfg_.reg_status ||
+        addr + count <= suction_cfg_.reg_status)
+    {
+      return res;
+    }
+    if (require_fc16_two_regs && !fc16_enabled) {
+      out_regs[suction_cfg_.reg_status - addr] &= ~static_cast<uint16_t>(0x0001);
+      return res;
+    }
+    if (hide_gact_polls_remaining > 0) {
+      --hide_gact_polls_remaining;
+      out_regs[suction_cfg_.reg_status - addr] &= ~static_cast<uint16_t>(0x0001);
+    }
+    return res;
+  }
+
+  std::vector<std::vector<uint16_t>> ctrl_writes;
+  bool saw_reset_zero{false};
+  bool require_fc16_two_regs{false};
+  bool fc16_enabled{false};
+  int hide_gact_polls_remaining{0};
+
+private:
+  SuctionConfig suction_cfg_;
+};
+
+}  // namespace
+
+TEST(ToolDriversSafetyTest, Evs01ColdBootRisingEdgeSettleAndFc16Fallback)
+{
+  auto cfg = ToolSystemConfig::defaults();
+
+  // Case A: Latched commOverTim fault + 3-poll settle delay after rACT=0 -> rACT=1 rising edge.
+  {
+    auto tr = std::make_shared<ColdBootEvs01Transport>(cfg);
+    tr->set_physical_mounted_tool(PhysicalTool::SUCTION_EVS01);
+    tr->set_suction_fault_bits(0x0004);
+    tr->hide_gact_polls_remaining = 3;
+    auto bus = std::make_shared<ModbusRtuBus>(tr, 1, 100, 1);
+    QuickLinkL2Driver ql(bus, cfg.quicklink);
+    JodellEvs01Driver suction(bus, cfg.suction);
+
+    ASSERT_TRUE(ql.lock().ok);
+    const auto res = suction.initialize_after_power_on();
+    EXPECT_TRUE(res.ok) << res.message;
+    EXPECT_TRUE(tr->saw_reset_zero);
+    ASSERT_GE(tr->ctrl_writes.size(), 2u);
+    EXPECT_EQ(tr->ctrl_writes[0][0], 0x0000);
+    EXPECT_EQ(tr->ctrl_writes[1][0], 0x0001);
+    EXPECT_TRUE(suction.state().activated);
+    EXPECT_EQ(suction.state().fault_code, 0);
+  }
+
+  // Case B: Single-register (FC06) enable ignored -> falls back to 2-register FC16 and succeeds.
+  {
+    auto tr = std::make_shared<ColdBootEvs01Transport>(cfg);
+    tr->set_physical_mounted_tool(PhysicalTool::SUCTION_EVS01);
+    tr->require_fc16_two_regs = true;
+    auto bus = std::make_shared<ModbusRtuBus>(tr, 1, 100, 1);
+    QuickLinkL2Driver ql(bus, cfg.quicklink);
+    JodellEvs01Driver suction(bus, cfg.suction);
+
+    ASSERT_TRUE(ql.lock().ok);
+    const auto res = suction.initialize_after_power_on();
+    EXPECT_TRUE(res.ok) << res.message;
+    EXPECT_TRUE(tr->fc16_enabled);
+    EXPECT_TRUE(suction.state().activated);
+  }
+}
+
 TEST(ToolDriversSafetyTest, ChangingTekGripper32BitAndGrasp)
 {
   auto cfg = ToolSystemConfig::defaults();
+  cfg.gripper.feedback_mode = "v1_0600";
+  cfg.gripper.open_position_mm = 90.0;
+  cfg.gripper.close_position_mm = 0.0;
   auto mock = std::make_shared<MockModbusTransport>(cfg);
   mock->set_physical_mounted_tool(PhysicalTool::GRIPPER_90D);
   auto bus = std::make_shared<ModbusRtuBus>(mock, 1, 100, 1);
@@ -180,12 +413,6 @@ TEST(ToolDriversSafetyTest, ChangingTekGripper32BitAndGrasp)
 TEST(ToolDriversSafetyTest, Ctag2f90d0400ForceGraspEmptyAndCalibration)
 {
   auto cfg = ToolSystemConfig::defaults();
-  cfg.quicklink.slave_id = 83;
-  cfg.gripper.slave_id = 1;
-  cfg.gripper.feedback_mode = "ctag2f90d_0400";
-  cfg.gripper.open_position_mm = 0.0;
-  cfg.gripper.close_position_mm = 90.0;
-  cfg.gripper.empty_close_margin_mm = 2.0;
   cfg.gripper.power_on_calibration_ms = 800;
   cfg.gripper.settle_window_ms = 120;
   cfg.gripper.move_timeout_ms = 1500;
@@ -231,6 +458,39 @@ TEST(ToolDriversSafetyTest, Ctag2f90d0400ForceGraspEmptyAndCalibration)
 
   // Alarm reset helper still works cleanly
   ASSERT_TRUE(gripper.clear_alarm().ok);
+}
+
+TEST(ToolDriversSafetyTest, Ctag2f90d0400TorqueHold0x18AndNoFalsePositiveAtOpen)
+{
+  auto cfg = ToolSystemConfig::defaults();
+  cfg.gripper.settle_window_ms = 100;
+  cfg.gripper.move_timeout_ms = 350;
+
+  auto stub = std::make_shared<RawGripperStubTransport>();
+  auto bus = std::make_shared<ModbusRtuBus>(stub, 1, 100, 0);
+  ChangingTekGripperDriver gripper(bus, cfg.gripper);
+
+  // 0x18 has torque-hold bit3=1 and bit0=0; must be recognized as valid torque-hold settled state.
+  stub->status_word = 0x0018;
+  stub->pos_units = 6500;  // 65.0 mm
+  ASSERT_TRUE(gripper.poll_status().ok);
+  EXPECT_TRUE(gripper.state().torque_reached);
+  EXPECT_TRUE(gripper.state().ready);
+  EXPECT_TRUE(gripper.state().grasped);
+  EXPECT_EQ(gripper.state().state_name, "GRASPED");
+
+  // Stale 0x15 at 0.0 mm (open) must NOT produce false-positive GRASPED.
+  stub->status_word = 0x0015;
+  stub->pos_units = 0;  // 0.0 mm
+  ASSERT_TRUE(gripper.poll_status().ok);
+  EXPECT_FALSE(gripper.state().grasped);
+  const auto g_stale = gripper.grasp_with_force(40, 40, -1.0, -1.0, true);
+  EXPECT_FALSE(g_stale.ok);
+  EXPECT_FALSE(gripper.state().grasped);
+
+  const auto eval_open = gripper.evaluate_grasp_result(40, -1.0, -1.0);
+  EXPECT_FALSE(eval_open.ok);
+  EXPECT_FALSE(gripper.state().grasped);
 }
 
 TEST(ToolDriversSafetyTest, ScrewdriverWatchdogAutoStopAndMaxClamp)
